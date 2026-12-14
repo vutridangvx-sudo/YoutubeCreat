@@ -96,9 +96,23 @@ contact sheet) trước khi bàn giao.
 2. Đồng bộ Notion theo [`notion_and_zero_command_ops.md`](../../../docs/agent_playbooks/notion_and_zero_command_ops.md).
 3. Chạy lại `inventory --channel <id>` để xác nhận số đã đăng tăng và trụ cột kế tiếp.
 
-## 6. Autopilot & upload
+## 6. Hàng chờ duyệt, lịch đăng, autopilot & upload
+
+Lệnh dưới đây là `uv run python src/youtube_publisher.py <lệnh> --json` (chi tiết: README mục 3).
+
+1. **Xem hàng chờ:** `review-queue [--channel <id>] --json` → mỗi MP4 chưa đăng có `review.state`
+   (`pending / approved / stale / rejected / not_required`), `guard_blocks`, `hard_errors`.
+   `review-policy --json` cho biết kênh nào bắt buộc duyệt và kênh nào có `publish_policy.schedule` riêng.
+2. **Soạn tờ duyệt:** `review-queue --write-sheets` ghi `review_sheet.md` cạnh `script_plan.json`; tóm tắt cho
+   người dùng (tiêu đề đang chọn, lịch gợi ý, lỗi chặn) và mở thumbnail bằng Read.
+3. **Duyệt / từ chối** chỉ khi người dùng nói rõ trong phiên cho đúng tập đó:
+   `approve --plan <...> --reviewer <tên người dùng> [--title-index N] [--auto-slot | --publish-at ...]`,
+   `reject --plan <...> --note "<lý do>"`. Không tự duyệt bài mình vừa soạn.
+4. `stale` = MP4 hoặc metadata đã đổi sau khi duyệt → báo người dùng, không duyệt lại thay họ.
+5. Lịch riêng từng kênh nằm ở `publish_policy.schedule` của JSON kênh; giờ trả về là giờ VN.
 
 - Luôn chạy `autopilot --channel <id> --dry-run --json` trước, trình kết quả cho người dùng.
+  `auto-publish` trả `awaiting_approval` và `batch-upload` liệt kê `awaiting_review` khi tập chưa được duyệt.
 - Chạy thật (`autopilot` / `auto-publish` không `--dry-run`, auto-reply bình luận) chỉ khi người dùng
   đồng ý rõ cho đúng kênh đó trong phiên. Không tự đăng nhập, không nhập mật khẩu/token.
 

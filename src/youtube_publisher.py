@@ -75,6 +75,19 @@ from language_asset_guard import (  # noqa: E402
     run_prepublish_parameter_verification,
 )
 from project_isolation import resolve_effective_ai_disclosure  # noqa: E402
+from publish_review_queue import (  # noqa: E402
+    ApprovalRequiredError,
+    assert_upload_approved,
+    build_review_queue,
+    channel_requires_approval,
+    get_global_approval_setting,
+    get_review_state,
+    get_stream_schedule,
+    next_configured_slot_vn,
+    record_review_decision,
+    set_global_approval_setting,
+    write_review_sheet,
+)
 from youtube_metadata import (  # noqa: E402
     _default_schedule_recommendation,
     audit_youtube_metadata,
@@ -2002,6 +2015,31 @@ def _upload_srt_caption(
     return resp.json()
 
 
+def find_episode_payload(con: sqlite3.Connection, plan_path: Path) -> dict[str, Any]:
+    """Payload for one plan, with cross-episode safety guards computed against the whole inventory."""
+    resolved_plan = str(plan_path.resolve())
+    all_eps = scan_all_episodes(con)
+    payload = next((e for e in all_eps if e["plan_path"] == resolved_plan), None)
+    if payload is None:
+        tmp = build_publish_payload(plan_path, db_con=con)
+        rec = get_publication_record(con, tmp["episode_key"])
+        payload = build_publish_payload(plan_path, pub_record=rec, db_con=con)
+        _attach_cross_episode_safety_guards([payload, *all_eps])
+    return payload
+
+
+def check_upload_approval(plan_path: Path, *, db_path: Path | None = None) -> dict[str, Any]:
+    """Read-only: review state of the stream behind `plan_path` (never uploads)."""
+    con = get_publish_db(db_path)
+    try:
+        payload = find_episode_payload(con, plan_path)
+        cfg = load_all_channel_configs().get(payload["channel_id"])
+        state = get_review_state(con, payload, cfg)
+    finally:
+        con.close()
+    return {"episode_key": payload["episode_key"], "channel_id": payload["channel_id"], **state}
+
+
 def prepare_validated_upload_context(
     plan_path: Path,
     *,
@@ -2077,6 +2115,15 @@ def prepare_validated_upload_context(
             )
 
         cfgs = load_all_channel_configs()
+
+        # 4. HARD GUARD: Human review gate (opt-in per channel / global). Approval is bound to the
+        #    exact MP4 fingerprint + metadata digest, so a re-render or metadata edit needs re-approval.
+        try:
+            assert_upload_approved(con, payload, cfgs.get(cid), title_index=title_index, thumb_name=thumb_name)
+        except ApprovalRequiredError as exc:
+            log_audit_event(con, "blocked_awaiting_approval", str(exc), channel_id=cid, episode_key=ep_key)
+            raise
+
         binding = get_channel_binding(con, cid, cfg=cfgs.get(cid))
     finally:
         con.close()
@@ -2518,6 +2565,14 @@ def compute_next_golden_schedule_slot(
     finally:
         con.close()
 
+    # Per-channel schedule (`publish_policy.schedule.<stream>` in config/channels/<id>.json) wins over
+    # the built-in market golden hour.
+    configured = get_stream_schedule(ch_cfg, stream_type)
+    if configured:
+        slot = next_configured_slot_vn(configured, earliest_vn=earliest, existing_vn=existing_slots, min_gap=gap_td)
+        if slot is not None:
+            return slot.strftime("%Y-%m-%dT%H:%M")
+
     candidate = earliest.replace(hour=target_h, minute=target_m, second=0, microsecond=0)
     if candidate < earliest:
         candidate += dt.timedelta(days=1)
@@ -2583,6 +2638,22 @@ def auto_publish_episode(
     mode = (privacy_mode or "scheduled").strip().lower()
     if mode not in ("scheduled", "private", "unlisted"):
         raise ValueError(f"Chế độ autopilot privacy không hợp lệ: '{mode}' (chỉ hỗ trợ scheduled | private | unlisted).")
+
+    approval = check_upload_approval(plan_p, db_path=db_path)
+    if not approval["upload_allowed"]:
+        return {
+            "ok": True,
+            "status": "awaiting_approval",
+            "channel_id": channel_id,
+            "stream_type": stream_type,
+            "privacy_mode": mode,
+            "review_state": approval["state"],
+            "message": (
+                f"`{approval['episode_key']}` chưa được duyệt ({approval['state']}): "
+                + " ".join(approval["reasons"])
+                + f" Duyệt bằng: youtube_publisher.py approve --plan \"{plan_p}\""
+            ),
+        }
 
     sched_slot = ""
     if mode == "scheduled":
@@ -2782,18 +2853,23 @@ def run_batch_scheduled_uploads_sync(
     db_path: Path = DEFAULT_PUBLISH_DB,
     progress_hook: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    awaiting_review: list[dict[str, Any]] = []
     con = get_publish_db(db_path)
     try:
         eps = scan_all_episodes(con, channel_filter=channel_id, only_with_mp4=True)
+        ch_cfg = load_all_channel_configs().get(channel_id)
+        ready_eps = []
+        for e in eps:
+            if e["publication"]["publish_status"] not in ("ready", "failed") or not e["safety_guard"]["can_publish_fresh"]:
+                continue
+            rv = get_review_state(con, e, ch_cfg)
+            if not rv["upload_allowed"]:
+                awaiting_review.append({"episode_key": e["episode_key"], "review_state": rv["state"], "reasons": rv["reasons"]})
+                continue
+            ready_eps.append(e)
     finally:
         con.close()
 
-    ready_eps = [
-        e
-        for e in eps
-        if e["publication"]["publish_status"] in ("ready", "failed")
-        and e["safety_guard"]["can_publish_fresh"]
-    ]
     ready_eps.sort(
         key=lambda e: (
             e["publication"]["scheduled_publish_at"] or "9999-12-31T23:59",
@@ -2868,10 +2944,12 @@ def run_batch_scheduled_uploads_sync(
         "uploaded_count": len(uploaded),
         "uploaded": uploaded,
         "failed": skipped_or_failed,
+        "awaiting_review": awaiting_review,
         "quota_stopped": quota_stopped,
         "message": (
             f"Đã tải lên & hẹn giờ {len(uploaded)}/{len(targets)} video"
             + (" (tạm dừng do chạm trần quota ngày của YouTube API — phần còn lại tự động giữ trạng thái ready cho ngày mai)." if quota_stopped else " thành công!")
+            + (f" {len(awaiting_review)} video đang chờ duyệt nên bị bỏ qua." if awaiting_review else "")
         ),
     }
     if progress_hook:
@@ -4030,6 +4108,181 @@ def cmd_batch_upload(args: argparse.Namespace) -> int:
             console.print(f"  ✓ {u['episode_key']} -> {u['youtube_url']} (Schedule: {u['scheduled_publish_at']})")
         for f in res["failed"]:
             console.print(f"  ⚠ {f['episode_key']} -> {f['error'][:200]}")
+        for a in res.get("awaiting_review") or []:
+            console.print(f"  ⏸ {a['episode_key']} -> chờ duyệt ({a['review_state']})")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Human review queue CLI (review-queue / approve / reject / review-policy)
+# ---------------------------------------------------------------------------
+
+
+def _suggest_slot_safe(channel_id: str, stream_type: str) -> str:
+    try:
+        return compute_next_golden_schedule_slot(channel_id, stream_type=stream_type)
+    except Exception:
+        return ""
+
+
+def cmd_review_queue(args: argparse.Namespace) -> int:
+    cfgs = load_all_channel_configs()
+    con = get_publish_db()
+    try:
+        eps = scan_all_episodes(con, channel_filter=args.channel, only_with_mp4=True)
+        queue = build_review_queue(con, eps, cfgs, include_not_required=not args.only_required)
+        sheets: list[str] = []
+        if args.write_sheets:
+            by_key = {e["episode_key"]: e for e in eps}
+            for q in queue:
+                ep = by_key[q["episode_key"]]
+                slot = _suggest_slot_safe(ep["channel_id"], ep["stream_type"])
+                sheets.append(str(write_review_sheet(ep, q["review"], suggested_slot=slot)))
+        global_on = get_global_approval_setting(con)
+    finally:
+        con.close()
+
+    if args.json:
+        print(json.dumps({"global_require_approval": global_on, "count": len(queue), "queue": queue, "review_sheets": sheets}, ensure_ascii=False, indent=2))
+        return 0
+
+    tbl = Table(title=f"Hàng Chờ Duyệt Trước Khi Đăng (bắt buộc duyệt toàn cục: {'BẬT' if global_on else 'tắt'})")
+    tbl.add_column("Kênh", style="cyan")
+    tbl.add_column("Tập", style="white")
+    tbl.add_column("Luồng", style="magenta")
+    tbl.add_column("Duyệt", justify="center")
+    tbl.add_column("Tiêu đề đang chọn")
+    tbl.add_column("Lịch", style="dim")
+    tbl.add_column("Lỗi chặn", justify="right")
+    styles = {"approved": "green", "pending": "yellow", "stale": "bold red", "rejected": "red", "not_required": "dim"}
+    for q in queue:
+        st = q["review"]["state"]
+        tbl.add_row(
+            q["channel_id"],
+            q["episode_slug"][:34],
+            q["stream_type"],
+            f"[{styles.get(st, 'white')}]{st}[/{styles.get(st, 'white')}]",
+            (q["selected_title"] or "")[:60],
+            q["scheduled_publish_at"] or "-",
+            str(len(q["guard_blocks"]) + len(q["hard_errors"])),
+        )
+    console.print(tbl)
+    for s in sheets:
+        console.print(f"  📝 {s}")
+    return 0
+
+
+def _apply_review_decision(args: argparse.Namespace, decision: str) -> int:
+    plan_p = Path(args.plan).resolve()
+    con = get_publish_db()
+    try:
+        payload = find_episode_payload(con, plan_p)
+        sg = payload["safety_guard"]
+        if decision == "approved":
+            blocks = [b for b in sg.get("block_reasons") or []]
+            if blocks:
+                raise ValueError("Không duyệt được vì còn lỗi chặn:\n  - " + "\n  - ".join(blocks))
+            updates: dict[str, Any] = {}
+            if args.title_index is not None:
+                if not (0 <= args.title_index < len(payload["title_options"])):
+                    raise ValueError(f"--title-index ngoài phạm vi 0..{len(payload['title_options']) - 1}")
+                updates["selected_title_index"] = args.title_index
+            if args.thumb_name:
+                if args.thumb_name not in {t["name"] for t in payload["thumbnails"]}:
+                    raise ValueError(f"Không tìm thấy thumbnail `{args.thumb_name}` trong tập.")
+                updates["selected_thumb_name"] = args.thumb_name
+            publish_at = args.publish_at
+            if args.auto_slot and not publish_at:
+                publish_at = compute_next_golden_schedule_slot(payload["channel_id"], stream_type=payload["stream_type"])
+            if publish_at:
+                normalize_rfc3339_publish_at(publish_at)  # validate format early
+                updates["scheduled_publish_at"] = publish_at
+                updates["privacy_mode"] = "scheduled"
+            if updates:
+                rec = upsert_publication_record(
+                    con,
+                    episode_key=payload["episode_key"],
+                    channel_id=payload["channel_id"],
+                    episode_slug=payload["episode_slug"],
+                    stream_type=payload["stream_type"],
+                    updates=updates,
+                )
+                payload = build_publish_payload(plan_p, pub_record=rec, db_con=con)
+        record_review_decision(con, payload, decision=decision, reviewer=args.reviewer, note=args.note)
+        log_audit_event(
+            con,
+            f"review_{decision}",
+            f"reviewer={args.reviewer or '-'}; note={args.note or '-'}",
+            channel_id=payload["channel_id"],
+            episode_key=payload["episode_key"],
+        )
+        state = get_review_state(con, payload, load_all_channel_configs().get(payload["channel_id"]))
+    finally:
+        con.close()
+
+    out = {
+        "ok": True,
+        "episode_key": payload["episode_key"],
+        "decision": decision,
+        "selected_title": payload["selected_title"],
+        "scheduled_publish_at": payload["publication"]["scheduled_publish_at"],
+        "review": state,
+    }
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        color = "green" if decision == "approved" else "yellow"
+        console.print(f"[bold {color}]{decision.upper()}[/bold {color}] {payload['episode_key']} — {payload['selected_title']}")
+        if out["scheduled_publish_at"]:
+            console.print(f"  Lịch đăng (giờ VN): {out['scheduled_publish_at']}")
+    return 0
+
+
+def cmd_approve(args: argparse.Namespace) -> int:
+    return _apply_review_decision(args, "approved")
+
+
+def cmd_reject(args: argparse.Namespace) -> int:
+    return _apply_review_decision(args, "rejected")
+
+
+def cmd_review_policy(args: argparse.Namespace) -> int:
+    cfgs = load_all_channel_configs()
+    con = get_publish_db()
+    try:
+        if args.set_global is not None:
+            set_global_approval_setting(con, args.set_global == "on")
+            log_audit_event(con, "review_policy_updated", f"global_require_approval={args.set_global}")
+        global_on = get_global_approval_setting(con)
+    finally:
+        con.close()
+    rows = []
+    for cid, cfg in sorted(cfgs.items()):
+        policy = cfg.get("publish_policy") or {}
+        rows.append(
+            {
+                "channel_id": cid,
+                "require_approval": channel_requires_approval(cfg, global_default=global_on),
+                "source": "channel_config" if "require_human_approval" in policy else "global",
+                "has_custom_schedule": bool(get_stream_schedule(cfg, "long") or get_stream_schedule(cfg, "short")),
+            }
+        )
+    if args.json:
+        print(json.dumps({"global_require_approval": global_on, "channels": rows}, ensure_ascii=False, indent=2))
+        return 0
+    tbl = Table(title=f"Chính Sách Duyệt & Lịch Đăng (toàn cục: {'BẬT' if global_on else 'tắt'})")
+    tbl.add_column("Kênh", style="cyan")
+    tbl.add_column("Bắt buộc duyệt", justify="center")
+    tbl.add_column("Nguồn", style="dim")
+    tbl.add_column("Lịch riêng", justify="center")
+    for r in rows:
+        tbl.add_row(
+            r["channel_id"],
+            "[green]CÓ[/green]" if r["require_approval"] else "không",
+            r["source"],
+            "✓" if r["has_custom_schedule"] else "-",
+        )
+    console.print(tbl)
     return 0
 
 
@@ -4097,7 +4350,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("--plan", required=True)
     p_up.add_argument("--privacy", choices=["private", "unlisted", "public", "scheduled"], default="private")
     p_up.add_argument("--publish-at", default="")
-    p_up.add_argument("--title-index", type=int, default=0)
+    p_up.add_argument("--title-index", type=int, default=None, help="Default: the title selected in the publish hub / approval")
     p_up.add_argument("--thumb-name", default="")
     p_up.add_argument("--category-id", default="")
     p_up.add_argument("--synthetic-media", action="store_true")
@@ -4132,6 +4385,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_bu.add_argument("--max-videos", type=int, default=5)
     p_bu.add_argument("--json", action="store_true")
 
+    p_rq = sub.add_parser("review-queue", help="List finished, not-yet-uploaded videos with their human review state")
+    p_rq.add_argument("--channel", default="")
+    p_rq.add_argument("--only-required", action="store_true", help="Only channels where approval is required")
+    p_rq.add_argument("--write-sheets", action="store_true", help="Write review_sheet.md next to each script_plan.json")
+    p_rq.add_argument("--json", action="store_true")
+
+    for name, help_txt in (
+        ("approve", "Approve one video (binds MP4 fingerprint + metadata); optionally pick title/thumb/schedule"),
+        ("reject", "Reject one video with a reason (blocks upload until approved again)"),
+    ):
+        p_rv = sub.add_parser(name, help=help_txt)
+        p_rv.add_argument("--plan", required=True, help="Path to script_plan.json of the stream")
+        p_rv.add_argument("--reviewer", default="")
+        p_rv.add_argument("--note", default="")
+        p_rv.add_argument("--json", action="store_true")
+        if name == "approve":
+            p_rv.add_argument("--title-index", type=int, default=None)
+            p_rv.add_argument("--thumb-name", default="")
+            p_rv.add_argument("--publish-at", default="", help="Schedule in VN time, e.g. 2026-12-20T19:30")
+            p_rv.add_argument("--auto-slot", action="store_true", help="Pick the next free slot from the channel schedule")
+
+    p_rp = sub.add_parser("review-policy", help="Show / set which channels require human approval before upload")
+    p_rp.add_argument("--set-global", choices=["on", "off"], default=None)
+    p_rp.add_argument("--json", action="store_true")
+
     p_sv = sub.add_parser("serve", help="Launch Multi-Channel Safety Control Center & Chrome Extension Bridge")
     p_sv.add_argument("--host", default="127.0.0.1")
     p_sv.add_argument("--port", type=int, default=8787)
@@ -4156,6 +4434,10 @@ def main() -> int:
         "auto-publish": cmd_auto_publish,
         "batch-upload": cmd_batch_upload,
         "comments": cmd_comments,
+        "review-queue": cmd_review_queue,
+        "approve": cmd_approve,
+        "reject": cmd_reject,
+        "review-policy": cmd_review_policy,
         "serve": cmd_serve,
     }
     return dispatch[args.cmd](args)

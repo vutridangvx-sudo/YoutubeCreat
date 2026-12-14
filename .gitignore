@@ -24,6 +24,9 @@ hyperframes/out/
 data/
 config/*client_secret*.json
 *client_secret*.json
+token*.json
+*_token.json
+oauth_upload_tokens/
 
 # Created channels, channel assets & channel-specific skills (code-only repo)
 channels/

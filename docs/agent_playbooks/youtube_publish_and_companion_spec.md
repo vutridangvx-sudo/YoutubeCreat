@@ -79,6 +79,7 @@ Tự động kiểm định qua [`src/youtube_metadata.py`](../../src/youtube_me
    - **Nhóm Khoa học Vũ trụ / Công nghệ / Kỹ thuật Khí tài** (`kosmos_nauka_pl`, `kosmos_wissen_de`, `tech_decode`, `conflict_osint`, `conflict_osint_jp`): Chọn **`Khoa học và công nghệ (Science & Technology — ID 28)`**.
 2. **Chế độ hiển thị (`publish_schedule` → `Đã lên lịch`):**
    - Mặc định chọn **`Đã lên lịch (Scheduled)`**, tắt `Premiere` (trừ khi có kế hoạch trực live chat), lên lịch trước tối thiểu `1–2` tiếng và quy đổi rõ **khung giờ vàng thị trường đích (`vi` / `ja` / `pl` / `de`) sang giờ Việt Nam (`UTC+7`)**.
+   - Kênh có `publish_policy.schedule` trong JSON dùng lịch riêng đó; kênh bật `publish_policy.require_human_approval` (hoặc `review-policy --set-global on`) chỉ upload được sau `youtube_publisher.py approve` — xem [`src/publish_review_queue.py`](../../src/publish_review_queue.py) và README mục 3.
 3. **Phụ đề (`subtitles.srt`):**
    - Mọi bản build đều xuất `subtitles.srt` sạch (đã khôi phục ký tự `%`, `$`, `€`, `¥`, `°C` hoặc Kanji gốc) kèm đường dẫn trong `post_package.md` để tải lên mục **`Phụ đề` (`With timing`)** trên YouTube Studio (kể cả kênh Nhật đã đốt telop nhằm tối ưu lập chỉ mục & dịch tự động).
 4. **Màn hình kết thúc (`end_screen` — `5–20s` cuối cho Video Dài `16:9` `≥ 25s`):**
