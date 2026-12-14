@@ -1,0 +1,6 @@
+{
+  "name": "social-video-pipeline-hyperframes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local HTML/CSS/GSAP motion graphics templates rendered via HyperFrames CLI for social-video-pipeline"
+}

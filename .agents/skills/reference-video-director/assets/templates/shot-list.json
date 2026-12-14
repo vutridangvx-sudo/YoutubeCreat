@@ -1,0 +1,17 @@
+{
+  "shots": [
+    {
+      "id": "S001",
+      "start_s": 0,
+      "end_s": 4,
+      "narration": "Replace with original narration",
+      "visual_job": "process",
+      "subject": "",
+      "action": "",
+      "context": "",
+      "visual_mode": "illustrative",
+      "queries": [],
+      "fallback": "original diagram"
+    }
+  ]
+}

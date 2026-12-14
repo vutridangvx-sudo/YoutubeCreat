@@ -1,0 +1,29 @@
+{
+  "assets": [
+    {
+      "id": "A001",
+      "kind": "video",
+      "path": "assets/replace.mp4",
+      "sha256": "",
+      "source_url": "",
+      "creator": "",
+      "duration_s": null,
+      "viewed_ranges": [],
+      "depends_on": [],
+      "rights": {
+        "status": "UNKNOWN",
+        "license": "",
+        "license_url": "",
+        "checked_at": "",
+        "commercial": false,
+        "adaptation": false,
+        "download": false,
+        "distribution": false,
+        "third_party_clearance": "unknown",
+        "evidence_path": "",
+        "attribution_required": false,
+        "credit": ""
+      }
+    }
+  ]
+}

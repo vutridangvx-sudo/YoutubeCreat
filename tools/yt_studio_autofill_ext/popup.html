@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>SVP YouTube Studio Assistant</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <span class="dot" id="bridgeDot"></span>
+      <span>SVP Studio Publisher</span>
+    </div>
+    <div class="top-actions">
+      <button id="btnOpenSidePanel" title="Ghim cố định sang thanh bên Chrome">◫ Side Panel</button>
+      <button id="btnOpenDashboard" title="Mở Dashboard quản lý đa kênh">↗ Hub</button>
+    </div>
+  </div>
+
+  <div class="source-bar">
+    <span id="bridgeStatusText" class="muted">Đang kết nối Hub 127.0.0.1:8787...</span>
+    <label class="file-btn">
+      📂 Nạp JSON lẻ
+      <input type="file" id="fileInputJson" accept=".json" hidden />
+    </label>
+  </div>
+
+  <div class="selectors" id="hubSelectors">
+    <select id="selChannel"><option value="">-- Chọn kênh --</option></select>
+    <select id="selEpisode"><option value="">-- Chọn tập --</option></select>
+  </div>
+
+  <div id="mainContent" class="content">
+    <div class="empty-msg">Hãy bật <code>studio_pipeline.py publish-hub serve</code> hoặc bấm <b>📂 Nạp JSON lẻ</b> (chọn <code>script_plan.json</code> / <code>publish_bundle.json</code>).</div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

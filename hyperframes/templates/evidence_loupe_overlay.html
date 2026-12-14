@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Regular.ttf") format("truetype");
+        font-weight: 400;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Bold.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-ExtraBold.ttf") format("truetype");
+        font-weight: 800;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "InterTight";
+        src: url("assets/fonts/InterTight-700.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-600.ttf") format("truetype");
+        font-weight: 600;
+        font-display: block;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+        background: transparent;
+        font-family: "BeVietnamPro", "Noto Sans JP", "InterTight", sans-serif;
+      }
+      #root {
+        position: relative;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        background: transparent;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+      }
+      .table-bg {
+        position: absolute;
+        inset: 0;
+        display: none;
+        background: radial-gradient(circle at 38% 48%, #262522 0%, #181816 58%, #10100f 100%);
+      }
+      .scan-plate {
+        position: absolute;
+        inset: 72px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .scan-plate img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+        filter: grayscale(0.88) contrast(1.12) brightness(0.95);
+        box-shadow: 0 24px 56px rgba(0, 0, 0, 0.52);
+      }
+      .dim-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .lens-mag {
+        position: absolute;
+        width: 240px;
+        height: 240px;
+        margin-left: -120px;
+        margin-top: -120px;
+        clip-path: circle(50% at 50% 50%);
+        display: none;
+        overflow: hidden;
+        background: #f4efe6;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      }
+      .lens-mag-inner {
+        position: absolute;
+        transform-origin: top left;
+      }
+      .lens-mag-inner img {
+        display: block;
+        filter: grayscale(0.35) contrast(1.22) brightness(1.02);
+      }
+      svg.reticle-svg {
+        position: absolute;
+        inset: 0;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        pointer-events: none;
+      }
+      .loupe-panel {
+        position: absolute;
+        width: 660px;
+        background: #141413;
+        border: 2px solid #2e2c27;
+        border-radius: 6px;
+        padding: 8px;
+        box-shadow: 0 24px 52px rgba(10, 10, 10, 0.42);
+      }
+      .loupe-paper {
+        position: relative;
+        background: #f4efe6;
+        border: 1px solid rgba(24, 24, 27, 0.14);
+        border-left: 6px solid #d8a23a;
+        border-radius: 4px;
+        padding: 28px 32px;
+        color: #18181b;
+      }
+      .loupe-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 14px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid rgba(24, 24, 27, 0.14);
+      }
+      .source-chip {
+        font-family: "IBMPlexMono", "Noto Sans JP", monospace;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #18181b;
+        background: rgba(216, 162, 58, 0.2);
+        padding: 4px 10px;
+        border-radius: 3px;
+      }
+      .mag-badge {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        color: #57534e;
+      }
+      .loupe-headline {
+        font-size: 33px;
+        font-weight: 800;
+        line-height: 1.24;
+        letter-spacing: -0.02em;
+        color: #18181b;
+        margin-bottom: 14px;
+      }
+      .excerpt-box {
+        font-size: 23px;
+        line-height: 1.44;
+        color: #36332e;
+        margin-bottom: 18px;
+      }
+      .hl-row {
+        position: relative;
+        display: inline-block;
+        padding: 8px 14px;
+        max-width: 100%;
+      }
+      .hl-wipe {
+        position: absolute;
+        inset: 0;
+        background: rgba(216, 162, 58, 0.3);
+        border-left: 4px solid #d8a23a;
+        transform-origin: left center;
+      }
+      .hl-val {
+        position: relative;
+        z-index: 2;
+        font-family: "IBMPlexMono", "BeVietnamPro", sans-serif;
+        font-size: 28px;
+        font-weight: 700;
+        line-height: 1.25;
+        color: #18181b;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{DURATION}}"
+      data-width="{{WIDTH}}"
+      data-height="{{HEIGHT}}"
+    >
+      <div id="stage-clip" class="clip stage" data-start="0" data-duration="{{DURATION}}" data-track-index="0">
+        <div id="table-bg" class="table-bg">
+          <div class="scan-plate">
+            <img id="scan-img" src="" alt="" />
+          </div>
+        </div>
+
+        <div id="dim-layer" class="dim-layer"></div>
+
+        <div id="lens-mag" class="lens-mag">
+          <div id="lens-mag-inner" class="lens-mag-inner">
+            <img id="scan-img-mag" src="" alt="" />
+          </div>
+        </div>
+
+        <svg id="reticle-svg" class="reticle-svg" viewBox="0 0 {{WIDTH}} {{HEIGHT}}" fill="none">
+          <circle id="focus-ring-outer" cx="640" cy="520" r="118" stroke="#d8a23a" stroke-width="2.5" opacity="0.92" />
+          <circle id="focus-ring-inner" cx="640" cy="520" r="96" stroke="#ede9df" stroke-width="1.2" stroke-dasharray="6 8" opacity="0.72" />
+          <g id="focus-ticks" stroke="#d8a23a" stroke-width="2" opacity="0.88">
+            <line id="tk-n" x1="640" y1="388" x2="640" y2="408" />
+            <line id="tk-s" x1="640" y1="632" x2="640" y2="652" />
+            <line id="tk-w" x1="508" y1="520" x2="528" y2="520" />
+            <line id="tk-e" x1="752" y1="520" x2="772" y2="520" />
+          </g>
+          <path id="leader-line" d="M 758 520 L 890 420 L 950 420" stroke="#d8a23a" stroke-width="2.2" stroke-linecap="square" />
+          <circle id="leader-anchor" cx="950" cy="420" r="5" fill="#d8a23a" />
+        </svg>
+
+        <div id="loupe-panel" class="loupe-panel">
+          <div id="loupe-paper" class="loupe-paper">
+            <div class="loupe-header" data-readcheck="pass">
+              <span id="source-tag" class="source-chip">ARCHIVE · VERIFIED</span>
+              <span id="mag-badge" class="mag-badge">2.0× OPTIC</span>
+            </div>
+            <div id="loupe-headline" class="loupe-headline">Key Finding</div>
+            <div id="loupe-excerpt" class="excerpt-box">Primary document line highlighted under review.</div>
+            <div id="hl-row" class="hl-row">
+              <div id="hl-wipe" class="hl-wipe"></div>
+              <div id="hl-val" class="hl-val">$300B</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 4.0;
+      const W = Number("{{WIDTH}}") || 1920;
+      const H = Number("{{HEIGHT}}") || 1080;
+      const isVertical = H > W;
+
+      const palette = String(props.palette || props.theme || "tactile_doc_dark").toLowerCase();
+      const isCrisis = Boolean(props.is_crisis);
+      const accent = props.accent_color || (isCrisis ? "#c84b31" : (palette === "editorial_print" ? "#1d4e89" : "#d8a23a"));
+      const accentSoft = isCrisis ? "rgba(200, 75, 49, 0.24)" : (palette === "editorial_print" ? "rgba(29, 78, 137, 0.18)" : "rgba(216, 162, 58, 0.28)");
+
+      const imgSrc = props.image_data_uri || props.image_url || "";
+      const isTransparent = props.transparent !== false && !(imgSrc && props.transparent === false);
+      if (!isTransparent) {
+        document.documentElement.style.background = "#181816";
+        document.body.style.background = "#181816";
+        document.getElementById("table-bg").style.display = "block";
+        if (imgSrc) {
+          document.getElementById("scan-img").src = imgSrc;
+          document.getElementById("scan-img-mag").src = imgSrc;
+        }
+      }
+
+      const fxNorm = Math.max(0.18, Math.min(0.82, Number(props.focus_x !== undefined ? props.focus_x : (isVertical ? 0.5 : 0.34))));
+      const fyNorm = Math.max(0.18, Math.min(0.82, Number(props.focus_y !== undefined ? props.focus_y : (isVertical ? 0.33 : 0.48))));
+      const cam = { cx: W * 0.5, cy: H * 0.5, zoom: 1.0, vw: W, vh: H };
+      const focal = MotionMath.worldToScreen(fxNorm * W, fyNorm * H, cam);
+      const cx = Math.round(focal.x);
+      const cy = Math.round(focal.y);
+      const rOuter = isVertical ? 96 : 118;
+      const rInner = isVertical ? 76 : 96;
+
+      // Soft radial spotlight focus on B-roll
+      const dimLayer = document.getElementById("dim-layer");
+      dimLayer.style.background = `radial-gradient(circle ${rOuter + 140}px at ${cx}px ${cy}px, rgba(13,17,23,0.0) 0%, rgba(13,17,23,0.08) 58%, rgba(13,17,23,0.42) 100%)`;
+
+      const outerC = document.getElementById("focus-ring-outer");
+      const innerC = document.getElementById("focus-ring-inner");
+      outerC.setAttribute("cx", String(cx));
+      outerC.setAttribute("cy", String(cy));
+      outerC.setAttribute("r", String(rOuter));
+      outerC.setAttribute("stroke", accent);
+      innerC.setAttribute("cx", String(cx));
+      innerC.setAttribute("cy", String(cy));
+      innerC.setAttribute("r", String(rInner));
+
+      const ringLen = 2 * Math.PI * rOuter;
+      outerC.setAttribute("stroke-dasharray", String(ringLen));
+      outerC.setAttribute("stroke-dashoffset", String(ringLen));
+
+      document.getElementById("focus-ticks").setAttribute("stroke", accent);
+      document.getElementById("tk-n").setAttribute("x1", String(cx));
+      document.getElementById("tk-n").setAttribute("x2", String(cx));
+      document.getElementById("tk-n").setAttribute("y1", String(cy - rOuter - 16));
+      document.getElementById("tk-n").setAttribute("y2", String(cy - rOuter + 4));
+
+      document.getElementById("tk-s").setAttribute("x1", String(cx));
+      document.getElementById("tk-s").setAttribute("x2", String(cx));
+      document.getElementById("tk-s").setAttribute("y1", String(cy + rOuter - 4));
+      document.getElementById("tk-s").setAttribute("y2", String(cy + rOuter + 16));
+
+      document.getElementById("tk-w").setAttribute("x1", String(cx - rOuter - 16));
+      document.getElementById("tk-w").setAttribute("x2", String(cx - rOuter + 4));
+      document.getElementById("tk-w").setAttribute("y1", String(cy));
+      document.getElementById("tk-w").setAttribute("y2", String(cy));
+
+      document.getElementById("tk-e").setAttribute("x1", String(cx + rOuter - 4));
+      document.getElementById("tk-e").setAttribute("x2", String(cx + rOuter + 16));
+      document.getElementById("tk-e").setAttribute("y1", String(cy));
+      document.getElementById("tk-e").setAttribute("y2", String(cy));
+
+      // Position loupe card cleanly in safe area without clipping
+      const panel = document.getElementById("loupe-panel");
+      const panelW = isVertical ? 900 : 660;
+      panel.style.width = panelW + "px";
+
+      let px = isVertical ? Math.round((W - panelW) * 0.5) : (cx < W * 0.5 ? Math.min(W - panelW - 84, cx + rOuter + 120) : Math.max(84, cx - rOuter - panelW - 120));
+      let py = isVertical ? Math.round(H * 0.52) : Math.max(110, Math.min(H - 490, cy - 170));
+      panel.style.left = px + "px";
+      panel.style.top = py + "px";
+
+      const targetX = isVertical ? Math.round(W * 0.5) : (px > cx ? px : px + panelW);
+      const targetY = isVertical ? py : Math.round(py + 120);
+      const startX = isVertical ? cx : (px > cx ? cx + rOuter : cx - rOuter);
+      const startY = isVertical ? cy + rOuter : cy;
+      const midX = isVertical ? cx : Math.round((startX + targetX) * 0.5);
+
+      const leaderPath = document.getElementById("leader-line");
+      leaderPath.setAttribute("d", isVertical ? `M ${startX} ${startY} L ${targetX} ${targetY}` : `M ${startX} ${startY} L ${midX} ${targetY} L ${targetX} ${targetY}`);
+      leaderPath.setAttribute("stroke", accent);
+      const leaderLen = leaderPath.getTotalLength();
+      leaderPath.setAttribute("stroke-dasharray", String(leaderLen));
+      leaderPath.setAttribute("stroke-dashoffset", String(leaderLen));
+
+      const anchor = document.getElementById("leader-anchor");
+      anchor.setAttribute("cx", String(targetX));
+      anchor.setAttribute("cy", String(targetY));
+      anchor.setAttribute("fill", accent);
+
+      // Apply accent tokens to paper panel
+      const paper = document.getElementById("loupe-paper");
+      paper.style.borderLeftColor = accent;
+      document.getElementById("source-tag").style.background = accentSoft;
+      document.getElementById("hl-wipe").style.background = accentSoft;
+      document.getElementById("hl-wipe").style.borderLeftColor = accent;
+
+      // Optical 2.15x magnification inside lens when archival scan image is supplied
+      if (!isTransparent && imgSrc) {
+        const lensEl = document.getElementById("lens-mag");
+        const lensSize = rInner * 2;
+        lensEl.style.display = "block";
+        lensEl.style.width = lensSize + "px";
+        lensEl.style.height = lensSize + "px";
+        lensEl.style.marginLeft = -rInner + "px";
+        lensEl.style.marginTop = -rInner + "px";
+        lensEl.style.left = cx + "px";
+        lensEl.style.top = cy + "px";
+        const magScale = 2.05;
+        const inner = document.getElementById("lens-mag-inner");
+        const imgMag = document.getElementById("scan-img-mag");
+        const pad = 72;
+        imgMag.style.width = (W - pad * 2) + "px";
+        imgMag.style.height = (H - pad * 2) + "px";
+        imgMag.style.objectFit = "contain";
+        inner.style.transform = `translate(${rInner - (cx - pad) * magScale}px, ${rInner - (cy - pad) * magScale}px) scale(${magScale})`;
+      }
+
+      // Bind text props
+      document.getElementById("source-tag").textContent = String(props.source_tag || props.kicker || "ARCHIVE · VERIFIED");
+      document.getElementById("mag-badge").textContent = String(props.mag_label || "2.0× OPTIC");
+      document.getElementById("loupe-headline").textContent = String(props.headline || props.title || "Primary Record Verification");
+
+      const exEl = document.getElementById("loupe-excerpt");
+      exEl.textContent = String(props.excerpt || props.subtext || props.sublabel || "");
+      if (!exEl.textContent.trim()) exEl.style.display = "none";
+
+      const hlRow = document.getElementById("hl-row");
+      const hlVal = document.getElementById("hl-val");
+      hlVal.textContent = String(props.highlight_value || props.metric_value || props.highlight || "");
+      if (!hlVal.textContent.trim()) hlRow.style.display = "none";
+
+      // Emit procedural foley cues
+      MotionMath.emitEvent(0.14, "loupe_glass", { gain: 0.44, pan: -0.2 });
+      MotionMath.emitEvent(0.20, "pencil_ring", { gain: 0.42, pan: -0.15 });
+      MotionMath.emitEvent(0.56, "marker_swipe", { gain: 0.46, pan: 0.15 });
+
+      const tl = gsap.timeline({ paused: true });
+      tl.from("#dim-layer", { opacity: 0, duration: 0.35, ease: "power2.out" }, 0.02);
+      tl.from("#focus-ring-inner", { scale: 1.24, opacity: 0, transformOrigin: `${cx}px ${cy}px`, duration: 0.34, ease: "power3.out" }, 0.08);
+      tl.to("#focus-ring-outer", { strokeDashoffset: 0, duration: 0.44, ease: "power2.out" }, 0.14);
+      tl.from("#focus-ticks", { opacity: 0, duration: 0.24, ease: "power2.out" }, 0.22);
+      tl.to("#leader-line", { strokeDashoffset: 0, duration: 0.32, ease: "power2.out" }, 0.28);
+      tl.from("#leader-anchor", { scale: 0, transformOrigin: `${targetX}px ${targetY}px`, duration: 0.2, ease: "power3.out" }, 0.48);
+      tl.from("#loupe-panel", { y: 22, opacity: 0, duration: 0.38, ease: "power3.out" }, 0.34);
+      tl.from("#hl-wipe", { scaleX: 0, duration: 0.48, ease: "power3.out" }, 0.56);
+      if (!isTransparent && imgSrc) {
+        tl.from("#lens-mag", { scale: 0.85, opacity: 0, duration: 0.35, ease: "power3.out" }, 0.12);
+      }
+
+      if (isTransparent && dur >= 1.8) {
+        tl.to("#stage-clip", { opacity: 0, duration: 0.3, ease: "power2.in" }, Math.max(1.0, dur - 0.34));
+      }
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

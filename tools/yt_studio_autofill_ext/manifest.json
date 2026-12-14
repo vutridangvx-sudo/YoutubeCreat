@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "SVP YouTube Studio Publisher & Autofill",
+  "version": "1.0.0",
+  "description": "100% Local Extension cho D:\\social-video-pipeline: Tự điền Title A/B/C, Description, Tags, Kids/AI flags & quản lý 5 thông số YouTube Studio.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "clipboardWrite",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://studio.youtube.com/*",
+    "http://127.0.0.1:8787/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "SVP YouTube Studio Autofill",
+    "default_popup": "popup.html"
+  },
+  "side_panel": {
+    "default_path": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://studio.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

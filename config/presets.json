@@ -1,0 +1,94 @@
+{
+  "cdmedia_investigative": {
+    "channel_name": "Giải Mã Thế Giới Ngầm Công Nghệ",
+    "brand_tag": "@GiaiMaCongNghe",
+    "tagline": "Mổ xẻ nguyên lý kỹ thuật & những thế lực ngầm đứng sau cuộc đua công nghệ toàn cầu.",
+    "voice": "Phạm Tuyên",
+    "speed": 1.1,
+    "core_theme": "Phóng sự ngắn (65-90s) giải mã câu hỏi 'Vì sao?' đằng sau các nút thắt công nghệ, bán dẫn, hạ tầng và các cú ngã kỹ thuật tỷ đô",
+    "editorial_role": "Nhà phân tích điều tra công nghệ - kinh tế kiểu CD Media: điềm đĩnh, sắc sảo, kết nối cơ chế kỹ thuật với quyền lực chuỗi cung ứng",
+    "global_en": [
+      "semiconductor supply chain monopoly engineering",
+      "why engineering technology failed documentary",
+      "how critical infrastructure works cutaway",
+      "hidden company monopoly behind modern tech",
+      "battery physics bottleneck engineering"
+    ]
+  },
+  "tech_invention": {
+    "channel_name": "Giải Mã Công Nghệ",
+    "brand_tag": "@GiaiMaCongNghe",
+    "tagline": "Mỗi ngày giải mã sâu 1 phát minh & thiết bị thông minh: Nguyên lý thật — Giá trị thật.",
+    "voice": "AZ Việt Nam (Lam)",
+    "speed": 1.05,
+    "core_theme": "Giải mã chuyên sâu nguyên lý công nghệ, robot, AI và các thiết bị phát minh thông minh ứng dụng thực tế",
+    "editorial_role": "Người thẩm định công nghệ khách quan — phân tích cặn kẽ TẠI SAO nó làm được như vậy và chỉ rõ ưu/nhược điểm thực tế",
+    "global_en": [
+      "new robotics engineering demo",
+      "clever mechanical invention prototype",
+      "futuristic smart gadget test",
+      "autonomous drone AI technology",
+      "innovative tool engineering demo"
+    ]
+  },
+  "smart_home": {
+    "channel_name": "Nhà Gọn Thông Minh",
+    "brand_tag": "@NhaGonThongMinh",
+    "tagline": "Soi thiết kế gia dụng thông minh: Đáng tiền hay Vô dụng?",
+    "voice": "Trúc Ly",
+    "speed": 1.04,
+    "core_theme": "Phân tích thiết kế gia dụng thông minh, giải pháp tối ưu không gian nhà chật và mẹo vật liệu đời sống",
+    "editorial_role": "Chuyên gia soi thiết kế gia dụng — chỉ rõ cơ chế thông minh và điểm bất tiện trước khi mua",
+    "global_en": [
+      "clever japanese home invention",
+      "space saving furniture mechanism",
+      "smart kitchen gadget engineering test",
+      "genius home organization tool"
+    ]
+  },
+  "ai_productivity": {
+    "channel_name": "Trạm AI Thực Chiến",
+    "brand_tag": "@TramAIThucChien",
+    "tagline": "Cập nhật đột phá AI & Tự động hóa thay đổi cách chúng ta làm việc.",
+    "voice": "Hải Đăng",
+    "speed": 1.05,
+    "core_theme": "Tin nóng đột phá AI, Robot, phần mềm tự động hóa và ứng dụng tăng năng suất cho người đi làm",
+    "editorial_role": "Nhà phân tích xu hướng AI thực chiến — bóc tách tác động tới công việc và thu nhập",
+    "global_en": [
+      "AI agent breakthrough demo",
+      "humanoid robot workplace automation",
+      "generative AI workflow tool demo",
+      "robotics manipulation research demo"
+    ]
+  },
+  "everyday_science": {
+    "channel_name": "Giải Mã Khoa Học",
+    "brand_tag": "@GiaiMaKhoaHoc",
+    "tagline": "Giải thích những hiện tượng kỳ thú quanh ta bằng hình ảnh trực quan nhất.",
+    "voice": "AZ Việt Nam (Lam)",
+    "speed": 1.04,
+    "core_theme": "Khoa học đời sống, cơ chế vật lý tự nhiên, hiển vi cận cảnh và sức khỏe khoa học",
+    "editorial_role": "Người kể chuyện khoa học sâu sắc — biến kiến thức phức tạp thành phóng sự ngắn lôi cuốn",
+    "global_en": [
+      "macro physics experiment slow motion",
+      "how mechanical things work cutaway",
+      "microscope science phenomenon",
+      "engineering stress test hydraulic"
+    ]
+  },
+  "personal_commentary": {
+    "channel_name": "Góc Nhìn Của Vũ",
+    "brand_tag": "@GocNhinCuaVu",
+    "tagline": "Bình luận thực chứng về kinh tế, công nghệ, đời sống và thời cuộc — nhìn thẳng vào bản chất từ góc nhìn cá nhân.",
+    "voice": "Thanh Bình",
+    "speed": 1.0,
+    "core_theme": "Bình luận cá nhân đa chủ đề phát triển từ luận điểm gốc của Vũ ('ý của tôi'), chứng minh bằng số liệu thực chứng và chi tiết đời thực",
+    "editorial_role": "Vũ — người bình luận độc lập xưng 'tôi': điềm tĩnh, chững chạc, mổ xẻ bản chất dòng tiền, công nghệ và xã hội bằng con số sát sườn",
+    "global_en": [
+      "business model economics failure documentary",
+      "AI automation impact white collar jobs economy",
+      "consumer psychology retail pricing paradox",
+      "global supply chain shift manufacturing economics"
+    ]
+  }
+}

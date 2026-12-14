@@ -1,0 +1,25 @@
+[project]
+name = "social-video-pipeline"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.12"
+dependencies = [
+    "auto-editor>=31.11.0",
+    "edge-tts>=7.3.1",
+    "faster-whisper>=1.2.1",
+    "feedparser>=6.0.14",
+    "httpx>=0.28.1",
+    "numpy>=2.0.0",
+    "pillow>=11.0.0",
+    "playwright>=1.65.2",
+    "rich>=15.0.0",
+    "scenedetect[opencv-headless]>=0.7.3",
+    "yt-dlp>=2026.10.26",
+]
+
+[project.scripts]
+social-video-pipeline = "social_video_pipeline:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"

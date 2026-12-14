@@ -1,0 +1,48 @@
+{
+  "schema_version": "2026.1",
+  "policy": {
+    "shared_pool_scope": "SFX, vector icons, maps, and motion templates ONLY. Episode B-roll footage remains strictly isolated per episode under runs/<channel>/<slug>/sources/ via project_isolation.py to eliminate Reused Content risk.",
+    "primary_palette": "editorial_paper (#F4EFE6 newsprint, #18181B ink, #B91C1C crimson); cosmos_night reserved for sleep cosmos channels."
+  },
+  "sfx": [
+    {"id": "soft_whoosh", "path": "assets/sfx/soft_whoosh.wav", "tags": ["transition", "scene-change", "smooth"], "safeChannels": ["ALL"]},
+    {"id": "paper_slide", "path": "assets/sfx/paper_slide.wav", "tags": ["dossier", "document", "editorial", "archive"], "safeChannels": ["ALL"]},
+    {"id": "line_draw", "path": "assets/sfx/line_draw.wav", "tags": ["chart", "trend", "trajectory", "graph"], "safeChannels": ["ALL"]},
+    {"id": "counter_tick", "path": "assets/sfx/counter_tick.wav", "tags": ["metric", "number", "stat", "money"], "safeChannels": ["ALL"]},
+    {"id": "pop_metric", "path": "assets/sfx/pop_metric.wav", "tags": ["overlay", "stat", "callout", "reveal"], "safeChannels": ["ALL"]},
+    {"id": "marker_swipe", "path": "assets/sfx/marker_swipe.wav", "tags": ["highlight", "quote", "underline"], "safeChannels": ["ALL"]},
+    {"id": "map_ping", "path": "assets/sfx/map_ping.wav", "tags": ["map", "location", "corridor", "geo"], "safeChannels": ["ALL"]},
+    {"id": "stamp_subtle", "path": "assets/sfx/stamp_subtle.wav", "tags": ["archive", "verdict", "stamp", "subtle"], "safeChannels": ["ALL"]},
+    {"id": "stamp_hit", "path": "assets/sfx/stamp_hit.wav", "tags": ["impact", "climax", "warning"], "safeChannels": ["ALL"]}
+  ],
+  "icons": [
+    {"id": "cpu", "path": "assets/graphics/icons/cpu.svg", "tags": ["semiconductor", "chip", "ai", "tech"]},
+    {"id": "factory", "path": "assets/graphics/icons/factory.svg", "tags": ["manufacturing", "industry", "supply-chain"]},
+    {"id": "banknote", "path": "assets/graphics/icons/banknote.svg", "tags": ["money", "finance", "inflation", "cost"]},
+    {"id": "coins", "path": "assets/graphics/icons/coins.svg", "tags": ["savings", "wealth", "budget", "profit"]},
+    {"id": "trending-down", "path": "assets/graphics/icons/trending-down.svg", "tags": ["collapse", "decline", "loss", "drop"]},
+    {"id": "trending-up", "path": "assets/graphics/icons/trending-up.svg", "tags": ["growth", "surge", "boom", "profit"]},
+    {"id": "triangle-alert", "path": "assets/graphics/icons/triangle-alert.svg", "tags": ["risk", "warning", "trap", "crisis"]},
+    {"id": "scale", "path": "assets/graphics/icons/scale.svg", "tags": ["comparison", "balance", "law", "tradeoff"]},
+    {"id": "globe", "path": "assets/graphics/icons/globe.svg", "tags": ["global", "export", "market", "geopolitics"]},
+    {"id": "ship", "path": "assets/graphics/icons/ship.svg", "tags": ["shipping", "trade", "port", "logistics"]},
+    {"id": "building-2", "path": "assets/graphics/icons/building-2.svg", "tags": ["corporate", "real-estate", "bank", "hq"]},
+    {"id": "landmark", "path": "assets/graphics/icons/landmark.svg", "tags": ["government", "central-bank", "policy", "tax"]},
+    {"id": "users", "path": "assets/graphics/icons/users.svg", "tags": ["labor", "demographics", "workforce", "society"]},
+    {"id": "shield", "path": "assets/graphics/icons/shield.svg", "tags": ["defense", "security", "protection"]},
+    {"id": "lock", "path": "assets/graphics/icons/lock.svg", "tags": ["lock-in", "regulation", "sanction", "debt"]},
+    {"id": "zap", "path": "assets/graphics/icons/zap.svg", "tags": ["energy", "electricity", "ev", "speed"]}
+  ],
+  "templates": [
+    {"id": "editorial_motion_story", "engine": "hyperframes", "palette": "editorial_paper", "useWhen": "Time-series trend >= 2 years/points with 1 turning point", "safeChannels": ["ALL"], "blockedMarkets": []},
+    {"id": "living_dossier_card", "engine": "hyperframes", "palette": "editorial_paper", "useWhen": "Archival photo / historical record without moving footage", "safeChannels": ["ALL"], "blockedMarkets": []},
+    {"id": "metric_comparison", "engine": "hyperframes", "palette": "editorial_paper", "useWhen": "Direct 2-side / before-after numerical comparison", "safeChannels": ["ALL"], "blockedMarkets": []},
+    {"id": "causal_flow_diagram", "engine": "hyperframes", "palette": "editorial_paper", "useWhen": "3-step abstract cause-effect chain without time-series data", "safeChannels": ["ALL"], "blockedMarkets": []},
+    {"id": "editorial_overlay_card", "engine": "hyperframes", "palette": "transparent_alpha", "useWhen": "Single key stat floating over live real B-roll", "safeChannels": ["ALL"], "blockedMarkets": []},
+    {"id": "intl_corridor_map", "engine": "hyperframes", "palette": "editorial_paper", "useWhen": "International trade route / maritime corridor", "safeChannels": ["hokai_keizai_jp", "map_keizai_jp", "mapa_ekonomii_pl", "rozsadny_portfel_pl"], "blockedMarkets": ["vi"]},
+    {"id": "cosmos_deep_card", "engine": "hyperframes", "palette": "cosmos_night", "useWhen": "Calm dark-sky astronomy metric for sleep cosmos channels", "safeChannels": ["kosmos_nauka_pl", "kosmos_wissen_de"], "blockedMarkets": []}
+  ],
+  "vectors": [
+    {"id": "world_countries_50m", "path": "assets/graphics/maps/ne_50m_countries.geojson", "tags": ["map", "geojson", "countries"], "safeChannels": ["ALL"]}
+  ]
+}

@@ -1,0 +1,216 @@
+{
+  "project_name": "GiaiMa_ChuoiCungUng_FDI_Demo",
+  "channel_id": "goc_nhin_vu",
+  "channel_name": "Góc Nhìn Của Vũ",
+  "brand_tag": "@GocNhinCuaVu",
+  "aspect_ratio": "16:9",
+  "fps": 30,
+  "tts": {
+    "engine": "vieneu",
+    "voice": "Thanh Bình",
+    "speed": 1.00,
+    "takes": 2,
+    "enable_qc": true,
+    "lufs": -14.0,
+    "pause_paragraph_sec": 0.45,
+    "pause_emphasis_sec": 0.38
+  },
+  "audio": {
+    "bgm_mood": "editorial",
+    "ducking_db": -23.0,
+    "target_lufs": -14.0
+  },
+  "pacing": {
+    "min_cut_sec": 3.0,
+    "max_broll_cut_sec": 6.0,
+    "auto_split_long_broll": true,
+    "auto_act_title_cards": true,
+    "act_title_card_sec": 1.8
+  },
+  "title_options": [
+    "Xuất khẩu 134 tỷ USD: Việt Nam thực sự giữ lại bao nhiêu?",
+    "Nghịch lý FDI 70%: Bóc tách dòng tiền sau container xuất khẩu",
+    "Nhìn thẳng vào chuỗi cung ứng: Ai ăn phần dày nhất?"
+  ],
+  "video_description": "Trong video ngắn mẫu này, tôi mổ xẻ con số 134 tỷ USD xuất khẩu điện tử của Việt Nam năm 2025 để thấy rõ dòng tiền thực sự chảy đi đâu trong chuỗi cung ứng toàn cầu.\n\nCứ 10 USD hàng điện tử rời cảng Hải Phòng, hơn 7 USD thuộc về khối doanh nghiệp FDI và phần lớn linh kiện lõi vẫn phải nhập từ Thâm Quyến hay Seoul.",
+  "caption": "Cứ 10 USD hàng điện tử xuất khẩu, hơn 7 USD thuộc khối FDI — vậy dòng tiền thực sự đang ở lại đâu?",
+  "youtube_tags": [
+    "Góc Nhìn Của Vũ",
+    "goc nhin cua vu",
+    "kinh tế Việt Nam",
+    "chuỗi cung ứng FDI",
+    "xuất khẩu điện tử",
+    "phân tích kinh tế",
+    "dòng tiền xuất khẩu"
+  ],
+  "hashtags": [
+    "GocNhinCuaVu",
+    "KinhTeVietNam",
+    "PhanTichThucChung"
+  ],
+  "pinned_comment": "Theo trải nghiệm làm việc của bạn trong khối sản xuất hoặc dịch vụ phụ trợ, nút thắt lớn nhất khiến doanh nghiệp Việt khó chen chân vào tầng linh kiện lõi là vốn, công nghệ hay tiêu chuẩn đơn hàng?",
+  "thumbnail": {
+    "kicker": "GÓC NHÌN KINH TẾ",
+    "highlight_metric": "134 TỶ $",
+    "headline": "AI GIỮ PHẦN DÀY NHẤT?",
+    "subline": "Bóc tách dòng tiền xuất khẩu FDI"
+  },
+  "scenes": [
+    {
+      "scene_id": "s01_cold_open_photo",
+      "act": "HỒI I",
+      "act_title": "NGHỊCH LÝ ĐẾM ĐƯỢC TẠI CẢNG",
+      "type": "photo",
+      "duration": 5.5,
+      "transition": "cut",
+      "pause_after_s": 0.42,
+      "narration": "Đứng ở cảng Hải Phòng lúc 10 giờ đêm, tôi nhìn từng dãy container điện tử xếp hàng chờ xuất bến mà cứ tự hỏi một câu rất thực tế.",
+      "spec": {
+        "file_path": "assets/container_port_night.jpg",
+        "credit": "Tư liệu cảng biển Việt Nam (minh họa)",
+        "safe_crop_zoom": 1.08,
+        "ken_burns": "zoom_in"
+      }
+    },
+    {
+      "scene_id": "s02_export_line_chart",
+      "act": "HỒI I",
+      "type": "chart",
+      "duration": 8.5,
+      "transition": "crossfade",
+      "transition_sec": 0.25,
+      "sync_trigger_text": "7 USD",
+      "pause_after_s": 0.45,
+      "narration": "Từ năm 2018 đến 2025, xuất khẩu điện tử của Việt Nam vọt từ 75 lên 134 tỷ USD. Nhưng tính ra, cứ 10 USD rời cảng thì hơn 7 USD thuộc về khối FDI.",
+      "spec": {
+        "kicker": "DỮ LIỆU XUẤT KHẨU 2018–2025",
+        "chart_type": "line",
+        "title": "Kim ngạch xuất khẩu điện tử Việt Nam",
+        "subtitle": "Tăng gần gấp đôi sau 7 năm nhưng tỷ trọng nội địa hóa còn mỏng (tỷ USD)",
+        "x_labels": ["2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025"],
+        "unit": " tỷ$",
+        "y_min": 0,
+        "y_max": 160,
+        "series": [
+          {
+            "name": "Tổng xuất khẩu điện tử",
+            "values": [75, 87, 96, 108, 114, 110, 126, 134],
+            "color": "#38BDF8"
+          },
+          {
+            "name": "Phần giá trị nội địa ước tính",
+            "values": [14, 16, 18, 20, 22, 21, 24, 26],
+            "color": "#22C55E"
+          }
+        ],
+        "highlight_point": {
+          "series_index": 0,
+          "index": 7,
+          "display": "134 tỷ $"
+        },
+        "callout_text": "Cứ 10 USD xuất khẩu, hơn 7 USD thuộc khối FDI",
+        "source": "Tổng cục Hải quan & World Bank (2025)"
+      }
+    },
+    {
+      "scene_id": "s03_supply_chain_map",
+      "act": "HỒI II",
+      "act_title": "BẢN ĐỒ DÒNG LINH KIỆN",
+      "type": "map",
+      "duration": 8.5,
+      "transition": "cut",
+      "pause_after_s": 0.45,
+      "narration": "Nhìn lên bản đồ chuỗi cung ứng, bạn sẽ thấy ngay: chip và bảng mạch lõi đi từ Seoul và Thâm Quyến đổ về Hải Phòng lắp ráp, rồi mới đi thẳng sang thị trường Mỹ.",
+      "spec": {
+        "kicker": "CHUỖI CUNG ỨNG ĐIỆN TỬ ĐÔNG Á",
+        "title": "Hành trình một chiếc điện thoại rời cảng",
+        "subtitle": "Linh kiện lõi nhập từ Đông Bắc Á → Lắp ráp tại Việt Nam → Xuất đi phương Tây",
+        "camera_start": {"lon": 116.0, "lat": 24.0, "zoom": 2.1},
+        "camera_end": {"lon": 112.0, "lat": 19.5, "zoom": 3.3},
+        "highlight_regions": [
+          {"id": "VNM", "label": "Việt Nam", "color": "#22C55E"},
+          {"id": "KOR", "label": "Hàn Quốc", "color": "#38BDF8"},
+          {"id": "CHN", "label": "Trung Quốc", "color": "#F59E0B"}
+        ],
+        "routes": [
+          {"from": "Seoul", "to": "Hải Phòng", "label": "Chip & màn hình", "color": "#38BDF8", "dashed": false},
+          {"from": "Thâm Quyến", "to": "Hải Phòng", "label": "Module & vỏ máy", "color": "#F59E0B", "dashed": true}
+        ],
+        "pins": [
+          {"location": "Seoul", "label": "Seoul", "sublabel": "Thiết kế & chip lõi", "color": "#38BDF8"},
+          {"location": "Thâm Quyến", "label": "Thâm Quyến", "sublabel": "Linh kiện cấp 1", "color": "#F59E0B"},
+          {"location": "Hải Phòng", "label": "Hải Phòng", "sublabel": "Cụm lắp ráp & xuất cảng", "color": "#22C55E"}
+        ],
+        "source": "OECD Trade in Value Added (TiVA) & Dữ liệu chuỗi cung ứng"
+      }
+    },
+    {
+      "scene_id": "s04_money_flow_mechanism",
+      "act": "HỒI II",
+      "type": "flow",
+      "duration": 9.5,
+      "transition": "crossfade",
+      "transition_sec": 0.25,
+      "sync_trigger_text": "giá trị thật",
+      "pause_after_s": 0.38,
+      "narration": "Đơn giản là vì lợi nhuận dày nhất nằm ở khâu sở hữu công nghệ, còn khâu lắp ráp chỉ giữ lại khoảng 18%. Doanh số to trên giấy chưa chắc là giá trị thật còn ở lại.",
+      "spec": {
+        "kicker": "GIẢI PHẪU DÒNG TIỀN",
+        "title": "100 USD sản phẩm bán ra chia đi đâu?",
+        "subtitle": "Cơ chế phân bổ giá trị giữa tầng linh kiện lõi và tầng lắp ráp hoàn thiện",
+        "nodes": [
+          {
+            "id": "n1",
+            "badge": "TẦNG 1",
+            "label": "Nhập linh kiện lõi",
+            "value": "~62 USD",
+            "sublabel": "Chip, cảm biến, bản quyền từ tập đoàn mẹ",
+            "color": "#38BDF8"
+          },
+          {
+            "id": "n2",
+            "badge": "TẦNG 2",
+            "label": "Lắp ráp tại Việt Nam",
+            "value": "~18 USD",
+            "sublabel": "Nhân công, điện nước, logistics nội địa",
+            "color": "#22C55E"
+          },
+          {
+            "id": "n3",
+            "badge": "TẦNG 3",
+            "label": "Thương hiệu & phân phối",
+            "value": "~20 USD",
+            "sublabel": "Biên lãi ròng chảy về công ty mẹ toàn cầu",
+            "color": "#EF4444"
+          }
+        ],
+        "edges": [
+          {"from": "n1", "to": "n2", "label": "Nhập khẩu đầu vào", "color": "#38BDF8", "dashed": true},
+          {"from": "n2", "to": "n3", "label": "Xuất khẩu thành phẩm", "color": "#F59E0B", "dashed": true}
+        ],
+        "compare_boxes": [
+          {
+            "title": "Điểm sáng giữ lại",
+            "value": "+18%",
+            "tone": "green",
+            "points": [
+              "Hàng triệu việc làm công nghiệp & kỷ luật vận hành",
+              "Hạ tầng cảng biển, khu công nghiệp nâng chuẩn nhanh"
+            ]
+          },
+          {
+            "title": "Nút thắt dễ tổn thương",
+            "value": "82%",
+            "tone": "red",
+            "points": [
+              "Phụ thuộc sâu vào đầu vào nhập khẩu & đơn hàng ngoại",
+              "Biên lợi nhuận mỏng khi chi phí nhân công tăng dần"
+            ]
+          }
+        ],
+        "punchline_text": "Muốn giữ lại phần dày, bước tiếp theo không thể chỉ mở thêm nhà xưởng lắp ráp.",
+        "source": "Mô hình phân rã giá trị gia tăng chuỗi điện tử (World Bank / TiVA)"
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "job_id": "",
+  "mode": "EXTRACT",
+  "reference_url": "https://www.youtube.com/watch?v=Q0Q_LA0QQOE",
+  "market": "JP",
+  "language": "ja-JP",
+  "cost_limit": 0,
+  "publish": false,
+  "duration_target_s": null
+}

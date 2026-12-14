@@ -1,0 +1,14 @@
+{
+  "status": "DRAFT",
+  "gates": {
+    "G0": "UNKNOWN",
+    "G1": "UNKNOWN",
+    "G2": "UNKNOWN",
+    "G3": "UNKNOWN",
+    "G4": "UNKNOWN",
+    "G5": "UNKNOWN"
+  },
+  "score": null,
+  "reviewer": "",
+  "issues": []
+}

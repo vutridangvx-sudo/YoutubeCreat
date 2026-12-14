@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Regular.ttf") format("truetype");
+        font-weight: 400;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Bold.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-ExtraBold.ttf") format("truetype");
+        font-weight: 800;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-600.ttf") format("truetype");
+        font-weight: 600;
+        font-display: block;
+      }
+      :root {
+        /* Primary Studio Palette: Editorial Paper (Warm tactile newsprint — The Economist / Vox / FT) */
+        --bg: #f3eee4;
+        --surface: #fbf8f1;
+        --surface-danger: #f7ece8;
+        --ink: #18181b;
+        --muted: #57534e;
+        --hairline: rgba(24, 24, 27, 0.14);
+        --rule-strong: #18181b;
+        --accent: #9a5b13;
+        --accent-danger: #b91c1c;
+        --accent-pos: #1f5c43;
+        --arrow: #57534e;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body,
+      #root {
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: "BeVietnamPro", "Yu Gothic", "Meiryo", "Segoe UI", sans-serif;
+        color: var(--ink);
+      }
+      #root {
+        position: relative;
+      }
+      .wrap {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        padding: 76px 96px 68px 96px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .header {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding-bottom: 24px;
+        border-bottom: 2px solid var(--rule-strong);
+      }
+      .kicker-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .kicker-rule {
+        width: 32px;
+        height: 3px;
+        background: var(--accent-danger);
+      }
+      .kicker {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 18px;
+        letter-spacing: 0.16em;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      .title {
+        font-size: 54px;
+        font-weight: 800;
+        line-height: 1.12;
+        letter-spacing: -0.025em;
+        color: var(--ink);
+      }
+      .subtitle {
+        font-size: 24px;
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .flow-row {
+        display: flex;
+        align-items: stretch;
+        justify-content: space-between;
+        gap: 18px;
+        margin: 28px 0;
+      }
+      .node {
+        flex: 1;
+        min-height: 370px;
+        background: var(--surface);
+        border: 1px solid var(--hairline);
+        border-top: 4px solid var(--rule-strong);
+        border-radius: 3px;
+        padding: 34px 32px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .node.tone-warn {
+        border-top-color: var(--accent);
+      }
+      .node.tone-danger {
+        border-top-color: var(--accent-danger);
+        background: var(--surface-danger);
+      }
+      .node.tone-positive {
+        border-top-color: var(--accent-pos);
+      }
+      .step-tag {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 16px;
+        letter-spacing: 0.12em;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      .node-metric {
+        font-size: 54px;
+        font-weight: 800;
+        color: var(--ink);
+        margin: 18px 0 10px 0;
+        letter-spacing: -0.03em;
+      }
+      .node.tone-warn .node-metric {
+        color: var(--accent);
+      }
+      .node.tone-danger .node-metric {
+        color: var(--accent-danger);
+      }
+      .node.tone-positive .node-metric {
+        color: var(--accent-pos);
+      }
+      .node-title {
+        font-size: 28px;
+        font-weight: 700;
+        line-height: 1.26;
+        color: var(--ink);
+      }
+      .node-desc {
+        margin-top: 16px;
+        padding-top: 16px;
+        border-top: 1px solid var(--hairline);
+        font-size: 21px;
+        line-height: 1.44;
+        color: var(--muted);
+      }
+      .arrow-box {
+        width: 56px;
+        flex: 0 0 56px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-top: 18px;
+        border-top: 1px solid var(--hairline);
+        font-family: "IBMPlexMono", monospace;
+        font-size: 17px;
+        color: var(--muted);
+        letter-spacing: 0.06em;
+      }
+      .footer-pill {
+        padding: 6px 14px;
+        border: 1px solid var(--hairline);
+        color: var(--ink);
+        font-weight: 600;
+        letter-spacing: 0.1em;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{DURATION}}"
+      data-width="{{WIDTH}}"
+      data-height="{{HEIGHT}}"
+    >
+      <div class="wrap">
+        <div class="header">
+          <div class="kicker-row">
+            <span class="kicker-rule"></span>
+            <div class="kicker" id="kicker">MECHANISM BREAKDOWN</div>
+          </div>
+          <div class="title" id="title">Causal Flow</div>
+          <div class="subtitle" id="subtitle"></div>
+        </div>
+        <div class="flow-row" id="flow-row"></div>
+        <div class="footer" data-readcheck="pass">
+          <span id="source-note">SOURCE // EDITORIAL ANALYSIS</span>
+          <span class="footer-pill" id="takeaway">KEY MECHANISM</span>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      window.__timelines = window.__timelines || {};
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 4.5;
+
+      document.getElementById("kicker").textContent = String(props.kicker || "STRUCTURAL MECHANISM");
+      document.getElementById("title").textContent = String(props.title || "Causal Chain");
+      const subEl = document.getElementById("subtitle");
+      subEl.textContent = String(props.subtitle || "");
+      if (!subEl.textContent.trim()) subEl.style.display = "none";
+      document.getElementById("source-note").textContent = String(props.source || "DATA // EDITORIAL");
+      const takeEl = document.getElementById("takeaway");
+      takeEl.textContent = String(props.takeaway || "");
+      if (!takeEl.textContent.trim()) takeEl.style.display = "none";
+
+      const steps = Array.isArray(props.steps) && props.steps.length ? props.steps.slice(0, 4) : [
+        { tag: "STEP 01", metric: "50.3%", title: "Peak Dominance", desc: "Global market leadership", tone: "positive" },
+        { tag: "STEP 02", metric: "25 YRS", title: "Over-Engineering", desc: "High fixed cost lock-in", tone: "warn" },
+        { tag: "STEP 03", metric: "9.1%", title: "Market Collapse", desc: "Loss of modular agility", tone: "danger" }
+      ];
+
+      const arrowStroke = "#57534e";
+      const row = document.getElementById("flow-row");
+      steps.forEach((st, idx) => {
+        const card = document.createElement("div");
+        card.className = "node" + (st.tone ? " tone-" + st.tone : "");
+        card.id = "node-" + idx;
+        card.innerHTML = `
+          <div>
+            <div class="step-tag">${String(st.tag || ("STEP 0" + (idx + 1)))}</div>
+            <div class="node-metric">${String(st.metric || "")}</div>
+            <div class="node-title">${String(st.title || "")}</div>
+          </div>
+          <div class="node-desc">${String(st.desc || "")}</div>
+        `;
+        row.appendChild(card);
+
+        if (idx < steps.length - 1) {
+          const arr = document.createElement("div");
+          arr.className = "arrow-box";
+          arr.innerHTML = `
+            <svg width="48" height="28" viewBox="0 0 48 28" fill="none">
+              <path id="arr-line-${idx}" d="M2 14 H40" stroke="${arrowStroke}" stroke-width="2.5" stroke-linecap="square" stroke-dasharray="44" stroke-dashoffset="44" />
+              <path id="arr-head-${idx}" d="M32 6 L42 14 L32 22" stroke="${arrowStroke}" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter" opacity="0" />
+            </svg>
+          `;
+          row.appendChild(arr);
+        }
+      });
+
+      const tl = gsap.timeline({ paused: true });
+      tl.from(".header", { y: -18, opacity: 0, duration: 0.4, ease: "power3.out" }, 0.05);
+      steps.forEach((_, idx) => {
+        const tStart = 0.24 + idx * 0.52;
+        tl.from("#node-" + idx, { y: 32, opacity: 0, duration: 0.46, ease: "power3.out" }, tStart);
+        if (idx < steps.length - 1) {
+          tl.to("#arr-line-" + idx, { strokeDashoffset: 0, duration: 0.32, ease: "power2.out" }, tStart + 0.32);
+          tl.to("#arr-head-" + idx, { opacity: 1, duration: 0.14, ease: "power2.out" }, tStart + 0.50);
+        }
+      });
+      tl.from(".footer", { y: 12, opacity: 0, duration: 0.38, ease: "power2.out" }, Math.min(dur - 0.8, 0.45 + steps.length * 0.48));
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

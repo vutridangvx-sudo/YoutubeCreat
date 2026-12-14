@@ -1,0 +1,54 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments & local secrets (API keys)
+.venv
+.env
+.env.*
+
+# Local binary tools (realesrgan-ncnn-vulkan)
+tools/realesrgan/
+
+# Remotion & HyperFrames
+remotion/node_modules/
+remotion/out/
+hyperframes/node_modules/
+hyperframes/out/
+
+# Local data, SQLite DBs, digests & OAuth credentials (never commit)
+data/
+config/*client_secret*.json
+*client_secret*.json
+
+# Created channels, channel assets & channel-specific skills (code-only repo)
+channels/
+config/channels/
+assets/goc_nhin_vu/
+assets/hokai_keizai_jp/
+assets/map_keizai_jp/
+.agents/skills/kenh-*/
+.agents/skills/goc-nhin-cua-vu/
+.agents/_archived_skills/
+
+# Generated videos, B-roll, demo renders & legacy archive (never commit)
+_archive_legacy/
+runs/
+assets/broll/
+assets/font_vi_check.jpg
+examples/demo_output_16x9/
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+
+
+
+
+# Claude Code đọc skill qua junction .claude/skills -> .agents/skills (không commit trùng)
+.claude/skills

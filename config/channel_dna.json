@@ -1,0 +1,163 @@
+{
+  "channel_id": "tech_decode",
+  "active_preset": "cdmedia_investigative",
+  "target_market": "vi",
+  "language": "vi",
+  "channel_name": "Giải Mã Công Nghệ",
+  "brand_tag": "@GiaiMaCongNghe",
+  "tagline": "Mổ xẻ nguyên lý kỹ thuật, chi phí thực tế và chuỗi cung ứng đằng sau cuộc đua công nghệ toàn cầu.",
+  "target_platforms": [
+    "youtube_shorts",
+    "tiktok",
+    "facebook_reels"
+  ],
+  "positioning": {
+    "core_theme": "Phóng sự ngắn (65-90s) giải mã câu hỏi 'Vì sao?' đằng sau các nút thắt công nghệ, bán dẫn, hạ tầng và các thiết bị đột phá bằng dữ kiện thực chứng",
+    "editorial_role": "Nhà phân tích công nghệ - kinh tế điềm đĩnh, khách quan, kể chuyện bằng số liệu quy đổi đời thường kiểu PSMH",
+    "forbidden_topics": [
+      "tin giật gân showbiz",
+      "cờ bạc xổ số",
+      "bóng đá bản quyền"
+    ]
+  },
+  "content_pillars": {
+    "viral_discovery": {
+      "target_ratio": 0.7,
+      "description": "Giải mã cơ chế kỹ thuật & chuỗi cung ứng công nghệ toàn cầu"
+    },
+    "practical_review": {
+      "target_ratio": 0.3,
+      "description": "Phân tích sâu công nghệ ứng dụng thực tế"
+    }
+  },
+  "voice_and_style": {
+    "tts_engine": "vieneu",
+    "vndub_cmd": "D:\\vndub\\vndub\\vndub.cmd",
+    "vndub_style": "podcast",
+    "voice": "Thanh Bình",
+    "voice_firmness": true,
+    "speed": 1.0,
+    "takes": 1,
+    "bgm_mood": "tech",
+    "lufs": -16,
+    "target_word_count": {
+      "min": 195,
+      "max": 310
+    },
+    "forensic_storytelling_rules": [
+      "Mở thẳng bằng sự kiện/chi tiết đếm được bằng mắt + quy đổi số liệu sang tỷ lệ đời thường ('tức là cứ 10... thì 4...')",
+      "Dùng từ nối văn nói tự nhiên ('tức là', 'cho nên', 'đơn giản là vì', 'vậy mà') thay vì văn dịch báo cáo",
+      "Kết bài bằng chi tiết thực tế dứt khoát nối vòng về mở bài (trên bản dài 16:9 thêm 4–5s cuối mời để lại bình luận/yêu cầu chủ đề dưới bình luận + cảm ơn ngắn gọn; miễn trên Short 9:16); đưa câu hỏi tranh luận & lời mời chủ đề xuống 'pinned_comment'"
+    ],
+    "forbidden_ai_cliches": [
+      "trong thế giới hiện đại ngày nay",
+      "chào mừng các bạn đã quay trở lại",
+      "hãy cùng tìm hiểu nhé",
+      "vậy chắc hẳn",
+      "không thể không nhắc đến",
+      "bài toán sinh tồn",
+      "bàn cờ tỷ đô",
+      "mỏ tiền dễ hái",
+      "ánh đèn sân khấu khép lại",
+      "bí mật nằm ở",
+      "điểm đắt giá nằm ở",
+      "thế lực ngầm đứng sau",
+      "qua đó cho thấy",
+      "bởi lẽ"
+    ]
+  },
+  "visual_and_editing_rules": {
+    "max_single_cut_sec": 4.8,
+    "min_cuts_per_video": 12,
+    "min_distinct_sources": 2,
+    "max_single_source_usage_ratio": 0.55,
+    "require_scene_locked_sync": true,
+    "strip_original_audio": true,
+    "show_brand_watermark": true,
+    "show_top_hook_banner": false,
+    "default_video_format": "short_9x16",
+    "burn_subtitles_long": false,
+    "burn_subtitles_short": false
+  },
+  "compliance_policy": {
+    "allow_plan_market_override": false,
+    "allow_skip_compliance": false,
+    "require_user_approval_before_render": false,
+    "require_verify_sheet_before_render": true,
+    "require_script_review_before_render": true,
+    "min_real_broll_ratio": 0.75,
+    "max_synthetic_slide_ratio": 0.25,
+    "max_static_image_ratio": 0.1,
+    "max_consecutive_static_shots": 1,
+    "enforce_broadcast_motion_guard": true,
+    "allowed_palettes": [
+      "editorial_print",
+      "tactile_doc_dark",
+      "archival_dossier",
+      "transparent_overlay",
+      "editorial_light"
+    ],
+    "allowed_chart_types": [
+      "bar",
+      "horizontal_bar",
+      "line",
+      "donut",
+      "ranking",
+      "stacked_bar",
+      "flow"
+    ],
+    "allowed_remotion_compositions": [
+      "KineticHeadline",
+      "MetricCounter",
+      "EditorialVersus",
+      "QuoteCard",
+      "TimelineMilestone"
+    ],
+    "require_spoken_anchor_match": true,
+    "strict_overlay_numeric_match": true,
+    "require_post_render_qa": true,
+    "max_freeze_sec": 5.5,
+    "license_gate": "warn",
+    "production_archetype": "documentary_broll"
+  },
+  "trend_seed_queries": {
+    "global_en": [
+      "semiconductor supply chain monopoly engineering",
+      "why engineering technology failed documentary",
+      "how critical infrastructure works cutaway",
+      "battery physics bottleneck engineering"
+    ],
+    "vietnam_check": [
+      "công nghệ bán dẫn",
+      "giải mã công nghệ"
+    ]
+  },
+  "pipeline_profile": {
+    "status": "standby",
+    "discovery_mode": "trend_forecast",
+    "corridors": [],
+    "approval_gate": "auto",
+    "deploy_capcut": true,
+    "channel_skill": "",
+    "youtube_category": "science_technology",
+    "packaging": {
+      "thumbnail_engine": "playwright",
+      "allow_subline_16x9": false,
+      "title_char_target": [
+        50,
+        65
+      ]
+    },
+    "companion_kit": {
+      "short_posts_policy": "always",
+      "companion_short_policy": "on_demand",
+      "short_platforms": [
+        "youtube_community_text",
+        "youtube_community_poll",
+        "facebook_short",
+        "threads"
+      ],
+      "related_video_funnel": true
+    }
+  }
+}

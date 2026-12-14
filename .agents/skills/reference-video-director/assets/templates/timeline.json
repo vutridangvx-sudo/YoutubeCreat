@@ -1,0 +1,21 @@
+{
+  "duration_s": 4,
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "narration_asset_id": "VO001",
+  "shots": [
+    {
+      "shot_id": "S001",
+      "start_s": 0,
+      "end_s": 4,
+      "asset_id": "A001",
+      "source_in_s": 0,
+      "source_out_s": 4,
+      "semantic_score": 0,
+      "reviewed_visual": false,
+      "visual_evidence": ""
+    }
+  ],
+  "extra_asset_ids": []
+}

@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Regular.ttf") format("truetype");
+        font-weight: 400;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Bold.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-ExtraBold.ttf") format("truetype");
+        font-weight: 800;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-600.ttf") format("truetype");
+        font-weight: 600;
+        font-display: block;
+      }
+      :root {
+        /* Clean Editorial Paper — The Economist / Financial Times minimalist precision */
+        --paper: #f4efe6;
+        --ink: #18181b;
+        --muted: #6b655c;
+        --rule: rgba(24, 24, 27, 0.12);
+        --rule-strong: #18181b;
+        --crimson: #b91c1c;
+        --navy: #1e3a5f;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body,
+      #root {
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+        background: var(--paper);
+        font-family: "BeVietnamPro", "Yu Gothic", "Meiryo", "Segoe UI", sans-serif;
+        color: var(--ink);
+      }
+      #root {
+        position: relative;
+      }
+      .camera {
+        position: absolute;
+        inset: 0;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        transform-origin: 50% 52%;
+      }
+      /* Ultra-subtle archival paper texture only — zero grid clutter */
+      .paper-grain {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0.2;
+        mix-blend-mode: multiply;
+      }
+      .layout {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        padding: 72px 112px 64px 112px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      /* Minimalist Economist-style masthead */
+      .masthead {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        padding-bottom: 24px;
+        border-bottom: 1.5px solid var(--rule-strong);
+      }
+      .mast-left {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        max-width: 1180px;
+      }
+      .kicker-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .kicker-bar {
+        width: 34px;
+        height: 4px;
+        background: var(--crimson);
+      }
+      .kicker-sub {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 16px;
+        letter-spacing: 0.14em;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      .headline {
+        font-size: 52px;
+        font-weight: 800;
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+      }
+      .live-counter {
+        text-align: right;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 4px;
+      }
+      .counter-lbl {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 14px;
+        letter-spacing: 0.14em;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      .counter-num {
+        font-size: 64px;
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.04em;
+        color: var(--crimson);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Open breathing chart stage — NO heavy box border, NO cluttered cards */
+      .stage-wrap {
+        position: relative;
+        flex: 1;
+        margin: 26px 0 14px 0;
+      }
+      .stage-svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      /* Single borderless editorial turning-point callout (Rule of One!) */
+      .focus-callout {
+        position: absolute;
+        width: 380px;
+        padding-left: 16px;
+        border-left: 3px solid var(--crimson);
+      }
+      .focus-year {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--crimson);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        margin-bottom: 4px;
+      }
+      .focus-title {
+        font-size: 27px;
+        font-weight: 800;
+        line-height: 1.2;
+        color: var(--ink);
+      }
+      .focus-sub {
+        margin-top: 4px;
+        font-size: 19px;
+        line-height: 1.38;
+        color: var(--muted);
+      }
+
+      /* Clean minimal editorial footer */
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-top: 16px;
+        border-top: 1px solid var(--rule);
+        font-family: "IBMPlexMono", monospace;
+        font-size: 15px;
+        color: var(--muted);
+      }
+      .legend-row {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+      }
+      .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .swatch-line {
+        width: 26px;
+        height: 4px;
+        background: var(--crimson);
+      }
+      .swatch-bench {
+        width: 26px;
+        height: 0;
+        border-top: 3px dashed var(--navy);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{DURATION}}"
+      data-width="{{WIDTH}}"
+      data-height="{{HEIGHT}}"
+    >
+      <div class="camera" id="camera">
+        <svg class="paper-grain" width="100%" height="100%">
+          <filter id="paperNoise">
+            <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch" />
+            <feColorMatrix type="saturate" values="0" />
+          </filter>
+          <rect width="100%" height="100%" filter="url(#paperNoise)" />
+        </svg>
+
+        <div class="layout">
+          <div class="masthead" id="masthead">
+            <div class="mast-left">
+              <div class="kicker-row">
+                <span class="kicker-bar"></span>
+                <span class="kicker-sub" id="kicker-sub">HISTORICAL TRAJECTORY</span>
+              </div>
+              <div class="headline" id="headline">Cú Rơi Thị Phần Bán Dẫn Nhật Bản</div>
+            </div>
+            <div class="live-counter" data-readcheck="pass">
+              <span class="counter-lbl" id="counter-lbl">THỊ PHẦN TOÀN CẦU</span>
+              <span class="counter-num" id="counter-num">50,3%</span>
+            </div>
+          </div>
+
+          <div class="stage-wrap" id="stage-wrap">
+            <svg class="stage-svg" id="chart-svg" viewBox="0 0 1696 710" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="softCrimsonFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#b91c1c" stop-opacity="0.14" />
+                  <stop offset="100%" stop-color="#b91c1c" stop-opacity="0.01" />
+                </linearGradient>
+                <clipPath id="revealClip">
+                  <rect id="clip-rect" x="84" y="0" width="0" height="710" />
+                </clipPath>
+              </defs>
+
+              <g id="grid-group"></g>
+
+              <!-- Competitor reference curve (subtle dashed ink) -->
+              <path id="bench-path" fill="none" stroke="#1e3a5f" stroke-width="3" stroke-dasharray="9 8" opacity="0.68" clip-path="url(#revealClip)" />
+              <text id="bench-label" font-family="BeVietnamPro, sans-serif" font-size="20" font-weight="700" fill="#1e3a5f" opacity="0"></text>
+
+              <!-- Soft editorial area wash under primary curve -->
+              <path id="area-path" fill="url(#softCrimsonFill)" clip-path="url(#revealClip)" />
+
+              <!-- Primary trajectory curve -->
+              <path id="main-path" fill="none" stroke="#b91c1c" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+
+              <!-- Subtle vertical guide + crisp focus ring at the ONE turning point -->
+              <line id="focus-stem" stroke="#b91c1c" stroke-width="1.5" stroke-dasharray="4 4" opacity="0" />
+              <circle id="focus-ring" fill="none" stroke="#b91c1c" stroke-width="2.5" opacity="0" />
+
+              <g id="points-group"></g>
+            </svg>
+
+            <!-- Single Clean Borderless Editorial Note (Rule of One) -->
+            <div class="focus-callout" id="focus-callout">
+              <div class="focus-year" id="focus-year">1995 · BƯỚC NGOẶT</div>
+              <div class="focus-title" id="focus-title">Bẫy chất lượng thừa</div>
+              <div class="focus-sub" id="focus-sub">Thị trường chuyển sang PC giá rẻ chu kỳ 3 năm.</div>
+            </div>
+          </div>
+
+          <div class="footer" id="footer" data-readcheck="pass">
+            <span id="source-text">NGUỒN // METI · OMDIA ARCHIVE</span>
+            <div class="legend-row">
+              <span class="legend-item"><span class="swatch-line"></span><span id="leg-main">Nhật Bản (%)</span></span>
+              <span class="legend-item" id="leg-bench-wrap"><span class="swatch-bench"></span><span id="leg-bench">Hàn Quốc & Đài Loan</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      window.__timelines = window.__timelines || {};
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 5.0;
+
+      document.getElementById("kicker-sub").textContent = String(props.kicker_sub || props.kicker_tag || "DATA CHRONICLE");
+      document.getElementById("headline").textContent = String(props.headline || "Cú Rơi Thị Phần Bán Dẫn Nhật Bản");
+      document.getElementById("counter-lbl").textContent = String(props.counter_label || "THỊ PHẦN TOÀN CẦU");
+      document.getElementById("source-text").textContent = String(props.source || "NGUỒN // ARCHIVE");
+      document.getElementById("leg-main").textContent = String(props.main_label || "Nhật Bản");
+
+      const suffix = String(props.suffix || "%");
+      const decimals = Number.isFinite(Number(props.decimals)) ? Number(props.decimals) : 1;
+
+      const points = Array.isArray(props.points) && props.points.length >= 3 ? props.points : [
+        { x: "1988", y: 50.3, title: "Đỉnh cao", sub: "" },
+        { x: "1995", y: 36.5, title: "Bẫy chất lượng thừa", sub: "Thị trường PC chuyển sang chip rẻ chu kỳ 3 năm.", focus: true },
+        { x: "2005", y: 22.0, title: "", sub: "" },
+        { x: "2024", y: 9.1, title: "", sub: "" }
+      ];
+
+      const bench = Array.isArray(props.benchmark_values) ? props.benchmark_values : [6.0, 18.5, 39.0, 62.0];
+      if (!bench.length) {
+        document.getElementById("leg-bench-wrap").style.display = "none";
+      } else {
+        document.getElementById("leg-bench").textContent = String(props.benchmark_label || "Hàn Quốc & Đài Loan");
+      }
+
+      // Clean generous margins inside viewBox 1696x710
+      const padL = 88, padR = 110, padT = 110, padB = 82;
+      const plotW = 1696 - padL - padR;
+      const plotH = 710 - padT - padB;
+      const allVals = points.map(p => Number(p.y)).concat(bench.map(Number));
+      const maxVal = Math.max(60, Math.ceil(Math.max(...allVals) / 20) * 20);
+      const minVal = 0;
+
+      const xAt = (i) => padL + (i / Math.max(1, points.length - 1)) * plotW;
+      const yAt = (v) => padT + (1 - (Number(v) - minVal) / (maxVal - minVal)) * plotH;
+
+      const NS = "http://www.w3.org/2000/svg";
+      const gridG = document.getElementById("grid-group");
+      for (let step = 0; step <= 4; step++) {
+        const v = (maxVal / 4) * step;
+        const y = yAt(v);
+        const line = document.createElementNS(NS, "line");
+        line.setAttribute("x1", String(padL));
+        line.setAttribute("x2", String(1696 - padR));
+        line.setAttribute("y1", String(y));
+        line.setAttribute("y2", String(y));
+        line.setAttribute("stroke", step === 0 ? "#18181b" : "rgba(24,24,27,0.09)");
+        line.setAttribute("stroke-width", step === 0 ? "1.8" : "1");
+        gridG.appendChild(line);
+
+        const lbl = document.createElementNS(NS, "text");
+        lbl.setAttribute("x", String(padL - 18));
+        lbl.setAttribute("y", String(y + 6));
+        lbl.setAttribute("text-anchor", "end");
+        lbl.setAttribute("font-family", "IBMPlexMono, monospace");
+        lbl.setAttribute("font-size", "17");
+        lbl.setAttribute("fill", "#6b655c");
+        lbl.setAttribute("data-readcheck", "pass");
+        lbl.textContent = Math.round(v) + suffix;
+        gridG.appendChild(lbl);
+      }
+
+      const coords = points.map((p, i) => ({ px: xAt(i), py: yAt(p.y), ...p }));
+      const mainD = coords.map((c, i) => (i === 0 ? `M ${c.px} ${c.py}` : `L ${c.px} ${c.py}`)).join(" ");
+      const mainPath = document.getElementById("main-path");
+      mainPath.setAttribute("d", mainD);
+      const mainLen = mainPath.getTotalLength();
+      mainPath.setAttribute("stroke-dasharray", String(mainLen));
+      mainPath.setAttribute("stroke-dashoffset", String(mainLen));
+
+      const baseY = yAt(0);
+      const areaD = mainD + ` L ${coords[coords.length - 1].px} ${baseY} L ${coords[0].px} ${baseY} Z`;
+      document.getElementById("area-path").setAttribute("d", areaD);
+
+      if (bench.length === points.length) {
+        const bCoords = bench.map((v, i) => ({ px: xAt(i), py: yAt(v) }));
+        const bD = bCoords.map((c, i) => (i === 0 ? `M ${c.px} ${c.py}` : `L ${c.px} ${c.py}`)).join(" ");
+        document.getElementById("bench-path").setAttribute("d", bD);
+        const lastB = bCoords[bCoords.length - 1];
+        const bLbl = document.getElementById("bench-label");
+        bLbl.setAttribute("x", String(lastB.px));
+        bLbl.setAttribute("y", String(lastB.py - 18));
+        bLbl.setAttribute("text-anchor", "end");
+        bLbl.textContent = `${String(props.benchmark_label || "Đối thủ")} · ${Number(bench[bench.length - 1]).toFixed(decimals).replace(".", ",")}${suffix}`;
+      }
+
+      // Focus turning point (ONLY ONE clean editorial note on the entire chart!)
+      const focusIdx = Math.max(0, coords.findIndex(c => c.focus) >= 0 ? coords.findIndex(c => c.focus) : 1);
+      const fp = coords[focusIdx];
+      const stem = document.getElementById("focus-stem");
+      stem.setAttribute("x1", String(fp.px));
+      stem.setAttribute("x2", String(fp.px));
+      stem.setAttribute("y1", String(fp.py - 28));
+      stem.setAttribute("y2", String(Math.max(46, fp.py - 178)));
+
+      const ring = document.getElementById("focus-ring");
+      ring.setAttribute("cx", String(fp.px));
+      ring.setAttribute("cy", String(fp.py));
+      ring.setAttribute("r", "22");
+
+      const callout = document.getElementById("focus-callout");
+      callout.style.left = Math.max(120, Math.min(1220, fp.px + 18)) + "px";
+      callout.style.top = Math.max(24, fp.py - 188) + "px";
+      document.getElementById("focus-year").textContent = `${String(fp.x)} · BƯỚC NGOẶT (${Number(fp.y).toFixed(decimals).replace(".", ",")}${suffix})`;
+      document.getElementById("focus-title").textContent = String(fp.title || "Điểm đảo chiều");
+      document.getElementById("focus-sub").textContent = String(fp.sub || "");
+
+      const ptsG = document.getElementById("points-group");
+      coords.forEach((c, i) => {
+        const isEnd = i === 0 || i === coords.length - 1;
+        const isFocus = i === focusIdx;
+
+        // Clean X-axis year
+        const xLbl = document.createElementNS(NS, "text");
+        xLbl.setAttribute("x", String(c.px));
+        xLbl.setAttribute("y", String(baseY + 38));
+        xLbl.setAttribute("text-anchor", "middle");
+        xLbl.setAttribute("font-family", "IBMPlexMono, monospace");
+        xLbl.setAttribute("font-size", "20");
+        xLbl.setAttribute("font-weight", isEnd || isFocus ? "700" : "600");
+        xLbl.setAttribute("fill", isEnd || isFocus ? "#18181b" : "#6b655c");
+        xLbl.setAttribute("data-readcheck", "pass");
+        xLbl.textContent = String(c.x);
+        ptsG.appendChild(xLbl);
+
+        // Node dot (clean solid crimson on end/focus, minimal white fill on intermediate)
+        const dot = document.createElementNS(NS, "circle");
+        dot.setAttribute("id", `dot-${i}`);
+        dot.setAttribute("cx", String(c.px));
+        dot.setAttribute("cy", String(c.py));
+        dot.setAttribute("r", isEnd || isFocus ? "9" : "6");
+        dot.setAttribute("fill", isEnd || isFocus ? "#b91c1c" : "#f4efe6");
+        dot.setAttribute("stroke", "#b91c1c");
+        dot.setAttribute("stroke-width", "3.5");
+        ptsG.appendChild(dot);
+
+        // Print ONLY start & end bold data labels directly on curve (intermediate values stay clean so eyes never clutter!)
+        if (isEnd) {
+          const vTag = document.createElementNS(NS, "text");
+          vTag.setAttribute("id", `vtag-${i}`);
+          vTag.setAttribute("x", String(i === 0 ? c.px + 14 : c.px));
+          vTag.setAttribute("y", String(c.py - 22));
+          vTag.setAttribute("text-anchor", i === 0 ? "start" : "end");
+          vTag.setAttribute("font-family", "BeVietnamPro, sans-serif");
+          vTag.setAttribute("font-size", "28");
+          vTag.setAttribute("font-weight", "800");
+          vTag.setAttribute("fill", i === coords.length - 1 ? "#b91c1c" : "#18181b");
+          vTag.textContent = Number(c.y).toFixed(decimals).replace(".", ",") + suffix;
+          ptsG.appendChild(vTag);
+        }
+      });
+
+      const tl = gsap.timeline({ paused: true });
+      const fmtNum = (v) => Number(v).toFixed(decimals).replace(".", ",") + suffix;
+      const counterEl = document.getElementById("counter-num");
+      const st = { val: Number(points[0].y) };
+      counterEl.textContent = fmtNum(st.val);
+
+      // Gentle editorial push-in camera
+      tl.fromTo("#camera", { scale: 1.0, x: 8 }, { scale: 1.032, x: -10, duration: dur, ease: "none" }, 0);
+      tl.from("#masthead", { y: -16, opacity: 0, duration: 0.42, ease: "power3.out" }, 0.04);
+
+      const drawStart = 0.35;
+      const drawDur = Math.max(1.9, dur * 0.56);
+      tl.to("#main-path", { strokeDashoffset: 0, duration: drawDur, ease: "power2.inOut" }, drawStart);
+      tl.to("#clip-rect", { attr: { width: plotW + 24 }, duration: drawDur, ease: "power2.inOut" }, drawStart);
+      tl.to(
+        st,
+        {
+          val: Number(points[points.length - 1].y),
+          duration: drawDur,
+          ease: "power2.inOut",
+          onUpdate: () => {
+            counterEl.textContent = fmtNum(st.val);
+          },
+        },
+        drawStart
+      );
+
+      coords.forEach((_, i) => {
+        const frac = i / Math.max(1, coords.length - 1);
+        const tHit = drawStart + frac * drawDur;
+        tl.from(`#dot-${i}`, { scale: 0, transformOrigin: "center center", duration: 0.25, ease: "back.out(1.8)" }, tHit);
+        if (i === 0 || i === coords.length - 1) {
+          tl.from(`#vtag-${i}`, { y: 10, opacity: 0, duration: 0.28, ease: "power2.out" }, tHit + 0.04);
+        }
+      });
+
+      // Reveal the ONE turning point callout cleanly right when curve crosses it
+      const tFocus = drawStart + (focusIdx / Math.max(1, coords.length - 1)) * drawDur + 0.08;
+      tl.to("#focus-ring", { opacity: 0.85, duration: 0.3, ease: "power2.out" }, tFocus);
+      tl.to("#focus-stem", { opacity: 0.85, duration: 0.3, ease: "power2.out" }, tFocus + 0.05);
+      tl.from("#focus-callout", { y: 14, opacity: 0, duration: 0.42, ease: "power3.out" }, tFocus + 0.1);
+      tl.to("#bench-label", { opacity: 1, duration: 0.35, ease: "power2.out" }, drawStart + drawDur - 0.2);
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

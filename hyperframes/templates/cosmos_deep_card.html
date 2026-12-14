@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      @font-face {
+        font-family: "InterTight";
+        src: url("assets/fonts/InterTight-700.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Regular.ttf") format("truetype");
+        font-weight: 400;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-600.ttf") format("truetype");
+        font-weight: 600;
+        font-display: block;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+        background: #0e131b;
+        color: #e6ecf2;
+        font-family: "InterTight", "BeVietnamPro", "Noto Sans JP", sans-serif;
+      }
+      #root {
+        position: relative;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        padding: 84px 128px 72px 128px;
+        background: radial-gradient(circle at 68% 38%, #1a2433 0%, #0e131b 62%, #0a0e14 100%);
+      }
+      .stage.vertical {
+        padding: 180px 56px 240px 56px;
+      }
+      svg.cosmos-bg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .content {
+        position: relative;
+        z-index: 2;
+        width: 100%;
+        max-width: 1380px;
+        display: grid;
+        grid-template-columns: 1.25fr 0.75fr;
+        gap: 64px;
+        align-items: center;
+        margin-bottom: 58px;
+      }
+      .stage.vertical .content {
+        grid-template-columns: 1fr;
+        gap: 36px;
+      }
+      .kicker {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 19px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #90b4ce;
+        margin-bottom: 18px;
+      }
+      .headline {
+        font-size: 58px;
+        font-weight: 700;
+        line-height: 1.16;
+        margin-bottom: 24px;
+      }
+      .stage.vertical .headline {
+        font-size: 46px;
+      }
+      .body-copy {
+        font-family: "BeVietnamPro", "InterTight", sans-serif;
+        font-size: 26px;
+        line-height: 1.5;
+        color: #b8c4d1;
+      }
+      .stat-box {
+        background: rgba(16, 22, 31, 0.76);
+        border: 1px solid rgba(144, 180, 206, 0.28);
+        border-radius: 6px;
+        padding: 40px 42px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .stat-label {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 17px;
+        letter-spacing: 0.12em;
+        color: #90b4ce;
+      }
+      .stat-value {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 64px;
+        font-weight: 600;
+        color: #e6ecf2;
+        line-height: 1.05;
+      }
+      .stat-unit {
+        font-size: 22px;
+        color: #a5b5c5;
+      }
+
+      /* Calm logarithmic astronomical scale ribbon */
+      .scale-ribbon {
+        position: relative;
+        z-index: 2;
+        width: 100%;
+        max-width: 1380px;
+        padding-top: 22px;
+        border-top: 1px solid rgba(144, 180, 206, 0.2);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .scale-hdr {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-family: "IBMPlexMono", monospace;
+        font-size: 14px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #7b9bb3;
+      }
+      svg.ribbon-svg {
+        width: 100%;
+        height: 62px;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{DURATION}}"
+      data-width="{{WIDTH}}"
+      data-height="{{HEIGHT}}"
+    >
+      <div id="stage-clip" class="clip stage" data-start="0" data-duration="{{DURATION}}" data-track-index="0">
+        <svg id="cosmos-svg" class="cosmos-bg" viewBox="0 0 1920 1080" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <g id="stars-layer"></g>
+          <g id="orbit-ring" opacity="0.28" stroke="#90b4ce" stroke-width="1.2">
+            <ellipse cx="1320" cy="440" rx="460" ry="180" transform="rotate(-14 1320 440)" />
+            <ellipse cx="1320" cy="440" rx="310" ry="118" transform="rotate(-14 1320 440)" stroke-dasharray="6 8" />
+          </g>
+          <!-- Calm astronomical sight line + double concentric target halo in open sky -->
+          <g id="sight-group" opacity="0.46">
+            <circle cx="320" cy="645" r="4" fill="#90b4ce" />
+            <line id="sight-line" x1="320" y1="645" x2="860" y2="215" stroke="#90b4ce" stroke-width="1.4" stroke-dasharray="5 7" />
+            <g id="target-halo">
+              <circle cx="860" cy="215" r="34" stroke="#90b4ce" stroke-width="1.4" />
+              <circle cx="860" cy="215" r="20" stroke="#d9e6f2" stroke-width="1.1" stroke-dasharray="4 5" />
+            </g>
+          </g>
+        </svg>
+
+        <div class="content">
+          <div id="left-col">
+            <div id="kicker" class="kicker">CISZA KOSMOSU · DANE ASTROFIZYCZNE</div>
+            <div id="headline" class="headline">Horyzont zdarzeń czarnej dziury</div>
+            <div id="body-copy" class="body-copy">Granica czasoprzestrzeni, z której nawet światło nie może uciec.</div>
+          </div>
+          <div id="stat-box" class="stat-box">
+            <div id="stat-label" class="stat-label">MASA SGR A*</div>
+            <div id="stat-value" class="stat-value">4,3 mln</div>
+            <div id="stat-unit" class="stat-unit">mas Słońca</div>
+          </div>
+        </div>
+
+        <div id="scale-ribbon" class="scale-ribbon" data-readcheck="pass">
+          <div class="scale-hdr">
+            <span id="scale-caption">SKALA KOSMICZNA</span>
+            <span id="scale-active-stop">1 ly</span>
+          </div>
+          <svg id="ribbon-svg" class="ribbon-svg" viewBox="0 0 1380 62" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <line x1="40" y1="22" x2="1340" y2="22" stroke="rgba(144,180,206,0.28)" stroke-width="1.5" />
+            <line id="ribbon-fill" x1="40" y1="22" x2="40" y2="22" stroke="#90b4ce" stroke-width="2.5" />
+            <g id="ribbon-stops"></g>
+            <g id="ribbon-marker">
+              <circle cx="40" cy="22" r="11" stroke="#90b4ce" stroke-width="1.4" opacity="0.65" />
+              <circle cx="40" cy="22" r="5" fill="#e6ecf2" />
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 5.0;
+      const W = Number("{{WIDTH}}") || 1920;
+      const H = Number("{{HEIGHT}}") || 1080;
+
+      if (H > W) {
+        document.getElementById("stage-clip").classList.add("vertical");
+      }
+
+      document.getElementById("kicker").textContent = String(props.kicker || "SCIENCE · COSMOS");
+      document.getElementById("headline").textContent = String(props.headline || props.title || "Deep Space Observation");
+      const bodyEl = document.getElementById("body-copy");
+      bodyEl.textContent = String(props.body || props.subtitle || "");
+      if (!bodyEl.textContent.trim()) bodyEl.style.display = "none";
+
+      document.getElementById("stat-label").textContent = String(props.stat_label || "MEASURED VALUE");
+      document.getElementById("stat-value").textContent = String(props.stat_value || props.metric || "—");
+      const unitEl = document.getElementById("stat-unit");
+      unitEl.textContent = String(props.stat_unit || "");
+      if (!unitEl.textContent.trim()) unitEl.style.display = "none";
+
+      // Tranquility Lock: zero sharp UI foley events for sleep channels
+      window.EV = [];
+
+      // Deterministic overscanned starfield via MotionMath.mulberry32 (zero Math.random)
+      const starsG = document.getElementById("stars-layer");
+      const rand = MotionMath.mulberry32(42197);
+      const NS = "http://www.w3.org/2000/svg";
+      for (let i = 0; i < 110; i++) {
+        const cx = Math.round(-80 + rand() * 2080);
+        const cy = Math.round(-60 + rand() * 1200);
+        const r = (0.8 + rand() * 1.8).toFixed(2);
+        const op = (0.16 + rand() * 0.52).toFixed(2);
+        const c = document.createElementNS(NS, "circle");
+        c.setAttribute("cx", String(cx));
+        c.setAttribute("cy", String(cy));
+        c.setAttribute("r", r);
+        c.setAttribute("fill", "#d9e6f2");
+        c.setAttribute("opacity", op);
+        starsG.appendChild(c);
+      }
+
+      // Logarithmic Scale Ribbon setup
+      const lang = String(props.lang || "").toLowerCase();
+      const defaultCaption = lang.startsWith("de") ? "KOSMISCHE SKALA" : "SKALA KOSMICZNA";
+      document.getElementById("scale-caption").textContent = String(props.scale_caption || defaultCaption);
+
+      const stops = Array.isArray(props.scale_stops) && props.scale_stops.length >= 2
+        ? props.scale_stops.slice(0, 6).map(String)
+        : ["10³ km", "1 AU", "1 ly", "1 kpc"];
+      const stopCount = stops.length;
+      const fromIdx = Math.max(0, Math.min(stopCount - 1, Number(props.scale_from_index !== undefined ? props.scale_from_index : 0)));
+      const toIdx = Math.max(0, Math.min(stopCount - 1, Number(props.scale_to_index !== undefined ? props.scale_to_index : Math.min(2, stopCount - 1))));
+
+      const xStop = (idx) => 40 + (idx / Math.max(1, stopCount - 1)) * 1300;
+      const stopsG = document.getElementById("ribbon-stops");
+      stops.forEach((lbl, idx) => {
+        const sx = xStop(idx);
+        const dot = document.createElementNS(NS, "circle");
+        dot.setAttribute("cx", sx.toFixed(1));
+        dot.setAttribute("cy", "22");
+        dot.setAttribute("r", "4");
+        dot.setAttribute("fill", idx === toIdx ? "#d9e6f2" : "#5e7a90");
+        stopsG.appendChild(dot);
+
+        const t = document.createElementNS(NS, "text");
+        t.setAttribute("x", sx.toFixed(1));
+        t.setAttribute("y", "50");
+        t.setAttribute("text-anchor", idx === 0 ? "start" : (idx === stopCount - 1 ? "end" : "middle"));
+        t.setAttribute("font-family", "IBMPlexMono, monospace");
+        t.setAttribute("font-size", "16");
+        t.setAttribute("fill", idx === toIdx ? "#e6ecf2" : "#7b9bb3");
+        t.textContent = lbl;
+        stopsG.appendChild(t);
+      });
+
+      const markerG = document.getElementById("ribbon-marker");
+      const rFill = document.getElementById("ribbon-fill");
+      const activeStopEl = document.getElementById("scale-active-stop");
+      const xFrom = xStop(fromIdx);
+      const xTo = xStop(toIdx);
+
+      const ribbonXFn = MotionMath.monotone([
+        [0, xFrom],
+        [Math.max(0.5, dur * 0.25), xFrom],
+        [Math.max(1.2, dur * 0.78), xTo],
+        [dur, xTo],
+      ]);
+
+      const updateRibbon = (tCur) => {
+        const mx = ribbonXFn(tCur);
+        markerG.setAttribute("transform", `translate(${(mx - 40).toFixed(2)}, 0)`);
+        rFill.setAttribute("x1", Math.min(xFrom, mx).toFixed(1));
+        rFill.setAttribute("x2", Math.max(xFrom, mx).toFixed(1));
+        const normIdx = Math.max(0, Math.min(stopCount - 1, Math.round(((mx - 40) / 1300) * (stopCount - 1))));
+        activeStopEl.textContent = stops[normIdx];
+      };
+      updateRibbon(0);
+
+      // Sight line draw-on
+      const sightLine = document.getElementById("sight-line");
+      const tl = gsap.timeline({ paused: true });
+      tl.to("#stars-layer", { x: -32, y: -14, duration: dur, ease: "none" }, 0);
+      tl.to("#orbit-ring", { rotation: 8, transformOrigin: "1320px 440px", duration: dur, ease: "none" }, 0);
+      tl.to("#target-halo", { rotation: -12, scale: 1.06, transformOrigin: "860px 215px", duration: dur, ease: "none" }, 0);
+      tl.from("#sight-line", { opacity: 0, duration: 1.1, ease: "power2.out" }, 0.25);
+      tl.from("#left-col", { y: 22, opacity: 0, duration: 0.85, ease: "power2.out" }, 0.15);
+      tl.from("#stat-box", { y: 22, opacity: 0, duration: 0.85, ease: "power2.out" }, 0.4);
+      tl.from("#scale-ribbon", { y: 12, opacity: 0, duration: 0.85, ease: "power2.out" }, 0.55);
+
+      const timeState = { t: 0 };
+      tl.to(
+        timeState,
+        {
+          t: dur,
+          duration: dur,
+          ease: "none",
+          onUpdate: () => updateRibbon(timeState.t),
+        },
+        0
+      );
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

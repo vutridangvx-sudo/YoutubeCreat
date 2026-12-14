@@ -1,0 +1,1167 @@
+[
+  {
+    "word": "RPM",
+    "reading": "vòng một phút",
+    "match_case": false
+  },
+  {
+    "word": "mAh",
+    "reading": "mi li am pe giờ",
+    "match_case": true
+  },
+  {
+    "word": "kWh",
+    "reading": "ki lô oát giờ",
+    "match_case": false
+  },
+  {
+    "word": "MWh",
+    "reading": "mê ga oát giờ",
+    "match_case": true
+  },
+  {
+    "word": "GWh",
+    "reading": "gi ga oát giờ",
+    "match_case": true
+  },
+  {
+    "word": "GHz",
+    "reading": "gi ga héc",
+    "match_case": false
+  },
+  {
+    "word": "MHz",
+    "reading": "mê ga héc",
+    "match_case": false
+  },
+  {
+    "word": "kHz",
+    "reading": "ki lô héc",
+    "match_case": false
+  },
+  {
+    "word": "Hz",
+    "reading": "héc",
+    "match_case": true
+  },
+  {
+    "word": "Gbps",
+    "reading": "gi ga bít mỗi giây",
+    "match_case": false
+  },
+  {
+    "word": "Mbps",
+    "reading": "mê ga bít mỗi giây",
+    "match_case": false
+  },
+  {
+    "word": "dB",
+    "reading": "đê xi ben",
+    "match_case": true
+  },
+  {
+    "word": "km/h",
+    "reading": "ki lô mét trên giờ",
+    "match_case": false
+  },
+  {
+    "word": "m/s",
+    "reading": "mét trên giây",
+    "match_case": false
+  },
+  {
+    "word": "độ C",
+    "reading": "độ xê",
+    "match_case": true
+  },
+  {
+    "word": "155mm",
+    "reading": "155 mi li mét",
+    "match_case": false
+  },
+  {
+    "word": "mm",
+    "reading": "mi li mét",
+    "match_case": true
+  },
+  {
+    "word": "km",
+    "reading": "ki lô mét",
+    "match_case": false
+  },
+  {
+    "word": "radar",
+    "reading": "ra đa",
+    "match_case": false
+  },
+  {
+    "word": "MRSI",
+    "reading": "bắn cầu vồng đồng loạt",
+    "match_case": true
+  },
+  {
+    "word": "UAV",
+    "reading": "<en>u a v</en>",
+    "match_case": true
+  },
+  {
+    "word": "UCAV",
+    "reading": "thiết bị bay không người lái vũ trang",
+    "match_case": true
+  },
+  {
+    "word": "USV",
+    "reading": "xuồng không người lái",
+    "match_case": true
+  },
+  {
+    "word": "UUV",
+    "reading": "tàu lặn không người lái",
+    "match_case": true
+  },
+  {
+    "word": "ICBM",
+    "reading": "tên lửa đạn đạo liên lục địa",
+    "match_case": true
+  },
+  {
+    "word": "ATGM",
+    "reading": "tên lửa chống tăng",
+    "match_case": true
+  },
+  {
+    "word": "MANPADS",
+    "reading": "tên lửa phòng không vác vai",
+    "match_case": true
+  },
+  {
+    "word": "IFV",
+    "reading": "xe chiến đấu bộ binh",
+    "match_case": true
+  },
+  {
+    "word": "APC",
+    "reading": "xe thiết giáp chở quân",
+    "match_case": true
+  },
+  {
+    "word": "EW",
+    "reading": "tác chiến điện tử",
+    "match_case": true
+  },
+  {
+    "word": "ISR",
+    "reading": "trinh sát tình báo",
+    "match_case": true
+  },
+  {
+    "word": "AWACS",
+    "reading": "máy bay cảnh báo sớm",
+    "match_case": true
+  },
+  {
+    "word": "OSINT",
+    "reading": "tình báo nguồn mở",
+    "match_case": true
+  },
+  {
+    "word": "EU",
+    "reading": "<en>e u</en>",
+    "match_case": true
+  },
+  {
+    "word": "UN",
+    "reading": "Liên Hợp Quốc",
+    "match_case": true
+  },
+  {
+    "word": "AI",
+    "reading": "<en>a i</en>",
+    "match_case": true
+  },
+  {
+    "word": "AGI",
+    "reading": "<en>a g i</en>",
+    "match_case": true
+  },
+  {
+    "word": "LLM",
+    "reading": "<en>l l m</en>",
+    "match_case": true
+  },
+  {
+    "word": "NPU",
+    "reading": "<en>n p u</en>",
+    "match_case": true
+  },
+  {
+    "word": "SoC",
+    "reading": "<en>s o c</en>",
+    "match_case": true
+  },
+  {
+    "word": "VRAM",
+    "reading": "<en>v ram</en>",
+    "match_case": true
+  },
+  {
+    "word": "NVMe",
+    "reading": "<en>n v m e</en>",
+    "match_case": false
+  },
+  {
+    "word": "PCIe",
+    "reading": "<en>p c i e</en>",
+    "match_case": false
+  },
+  {
+    "word": "USB-C",
+    "reading": "<en>u s b c</en>",
+    "match_case": false
+  },
+  {
+    "word": "OLED",
+    "reading": "<en>o led</en>",
+    "match_case": true
+  },
+  {
+    "word": "AMOLED",
+    "reading": "<en>amo led</en>",
+    "match_case": true
+  },
+  {
+    "word": "QLED",
+    "reading": "<en>q led</en>",
+    "match_case": true
+  },
+  {
+    "word": "LiDAR",
+    "reading": "<en>lie dar</en>",
+    "match_case": false
+  },
+  {
+    "word": "SpaceX",
+    "reading": "<en>space x</en>",
+    "match_case": false
+  },
+  {
+    "word": "HIMARS",
+    "reading": "<en>high mars</en>",
+    "match_case": false
+  },
+  {
+    "word": "Bayraktar",
+    "reading": "<en>buy rock tar</en>",
+    "match_case": false
+  },
+  {
+    "word": "Akinci",
+    "reading": "<en>ah kin gee</en>",
+    "match_case": false
+  },
+  {
+    "word": "KF41",
+    "reading": "<en>k f</en> 41",
+    "match_case": false
+  },
+  {
+    "word": "KF-41",
+    "reading": "<en>k f</en> 41",
+    "match_case": false
+  },
+  {
+    "word": "KF51",
+    "reading": "<en>k f</en> 51",
+    "match_case": false
+  },
+  {
+    "word": "MiG-31",
+    "reading": "<en>mig</en> 31",
+    "match_case": false
+  },
+  {
+    "word": "MiG-29",
+    "reading": "<en>mig</en> 29",
+    "match_case": false
+  },
+  {
+    "word": "MiG-35",
+    "reading": "<en>mig</en> 35",
+    "match_case": false
+  },
+  {
+    "word": "Su-34",
+    "reading": "Su 34",
+    "match_case": false
+  },
+  {
+    "word": "Su-35",
+    "reading": "Su 35",
+    "match_case": false
+  },
+  {
+    "word": "Su-57",
+    "reading": "Su 57",
+    "match_case": false
+  },
+  {
+    "word": "F-15K",
+    "reading": "<en>f</en> 15 <en>k</en>",
+    "match_case": false
+  },
+  {
+    "word": "F-16",
+    "reading": "<en>f</en> 16",
+    "match_case": false
+  },
+  {
+    "word": "F-22",
+    "reading": "<en>f</en> 22",
+    "match_case": false
+  },
+  {
+    "word": "F-35",
+    "reading": "<en>f</en> 35",
+    "match_case": false
+  },
+  {
+    "word": "S-300",
+    "reading": "<en>s</en> 300",
+    "match_case": false
+  },
+  {
+    "word": "S-400",
+    "reading": "<en>s</en> 400",
+    "match_case": false
+  },
+  {
+    "word": "S-500",
+    "reading": "<en>s</en> 500",
+    "match_case": false
+  },
+  {
+    "word": "T-72",
+    "reading": "<en>t</en> 72",
+    "match_case": false
+  },
+  {
+    "word": "T-80",
+    "reading": "<en>t</en> 80",
+    "match_case": false
+  },
+  {
+    "word": "T-90M",
+    "reading": "<en>t</en> 90 <en>m</en>",
+    "match_case": false
+  },
+  {
+    "word": "T-90",
+    "reading": "<en>t</en> 90",
+    "match_case": false
+  },
+  {
+    "word": "B-2",
+    "reading": "Bê 2",
+    "match_case": false
+  },
+  {
+    "word": "B-52",
+    "reading": "Bê 52",
+    "match_case": false
+  },
+  {
+    "word": "Guam",
+    "reading": "Gu am",
+    "match_case": false
+  },
+  {
+    "word": "Andersen",
+    "reading": "<en>anderson</en>",
+    "match_case": false
+  },
+  {
+    "word": "IMF",
+    "reading": "<en>i m f</en>",
+    "match_case": true
+  },
+  {
+    "word": "GDP",
+    "reading": "Di đi pi",
+    "match_case": true
+  },
+  {
+    "word": "OECD",
+    "reading": "Ô e xê đê",
+    "match_case": true
+  },
+  {
+    "word": "R&D",
+    "reading": "<en>r and d</en>",
+    "match_case": false
+  },
+  {
+    "word": "UNESCO",
+    "reading": "U nét cô",
+    "match_case": true
+  },
+  {
+    "word": "ASEAN",
+    "reading": "A sê an",
+    "match_case": true
+  },
+  {
+    "word": "PISA",
+    "reading": "Pi sa",
+    "match_case": true
+  },
+  {
+    "word": "Phnom Penh",
+    "reading": "Phờ nôm pênh",
+    "match_case": false
+  },
+  {
+    "word": "Bangkok",
+    "reading": "Băng cốc",
+    "match_case": false
+  },
+  {
+    "word": "Kyoto",
+    "reading": "Ki ô tô",
+    "match_case": false
+  },
+  {
+    "word": "Tokyo",
+    "reading": "Tô ki ô",
+    "match_case": false
+  },
+  {
+    "word": "Seoul",
+    "reading": "Xê uôn",
+    "match_case": false
+  },
+  {
+    "word": "Myanmar",
+    "reading": "Mi an ma",
+    "match_case": false
+  },
+  {
+    "word": "Mekong",
+    "reading": "Mê Công",
+    "match_case": false
+  },
+  {
+    "word": "Songkran",
+    "reading": "Xông cờ ran",
+    "match_case": false
+  },
+  {
+    "word": "Chol Chnam Thmay",
+    "reading": "Chôn Chơ nam Thơ mây",
+    "match_case": false
+  },
+  {
+    "word": "Bunpimay",
+    "reading": "Bun pi may",
+    "match_case": false
+  },
+  {
+    "word": "Singapore",
+    "reading": "Xinh ga po",
+    "match_case": false
+  },
+  {
+    "word": "Malaysia",
+    "reading": "Ma lai xi a",
+    "match_case": false
+  },
+  {
+    "word": "Indonesia",
+    "reading": "In đô nê xi a",
+    "match_case": false
+  },
+  {
+    "word": "Philippines",
+    "reading": "Phi líp pin",
+    "match_case": false
+  },
+  {
+    "word": "Pali",
+    "reading": "Pa li",
+    "match_case": false
+  },
+  {
+    "word": "Olympic",
+    "reading": "Ô lim pích",
+    "match_case": false
+  },
+  {
+    "word": "USD",
+    "reading": "đô la Mỹ",
+    "match_case": true
+  },
+  {
+    "word": "VND",
+    "reading": "đồng",
+    "match_case": true
+  },
+  {
+    "word": "VNĐ",
+    "reading": "đồng",
+    "match_case": true
+  },
+  {
+    "word": "EUR",
+    "reading": "ơ rô",
+    "match_case": true
+  },
+  {
+    "word": "Euro",
+    "reading": "ơ rô",
+    "match_case": false
+  },
+  {
+    "word": "CNY",
+    "reading": "nhân dân tệ",
+    "match_case": true
+  },
+  {
+    "word": "RMB",
+    "reading": "nhân dân tệ",
+    "match_case": true
+  },
+  {
+    "word": "NDT",
+    "reading": "nhân dân tệ",
+    "match_case": true
+  },
+  {
+    "word": "JPY",
+    "reading": "yên Nhật",
+    "match_case": true
+  },
+  {
+    "word": "KRW",
+    "reading": "uôn Hàn Quốc",
+    "match_case": true
+  },
+  {
+    "word": "GBP",
+    "reading": "bảng Anh",
+    "match_case": true
+  },
+  {
+    "word": "AUD",
+    "reading": "đô la Úc",
+    "match_case": true
+  },
+  {
+    "word": "SGD",
+    "reading": "đô la Xinh ga po",
+    "match_case": true
+  },
+  {
+    "word": "THB",
+    "reading": "bạt Thái",
+    "match_case": true
+  },
+  {
+    "word": "FDI",
+    "reading": "<en>f d i</en>",
+    "match_case": true
+  },
+  {
+    "word": "ODA",
+    "reading": "<en>o d a</en>",
+    "match_case": true
+  },
+  {
+    "word": "GNP",
+    "reading": "<en>g n p</en>",
+    "match_case": true
+  },
+  {
+    "word": "PPP",
+    "reading": "<en>p p p</en>",
+    "match_case": true
+  },
+  {
+    "word": "CPI",
+    "reading": "Xi pi ai",
+    "match_case": true
+  },
+  {
+    "word": "PMI",
+    "reading": "<en>p m i</en>",
+    "match_case": true
+  },
+  {
+    "word": "IPO",
+    "reading": "<en>i p o</en>",
+    "match_case": true
+  },
+  {
+    "word": "M&A",
+    "reading": "<en>m and a</en>",
+    "match_case": true
+  },
+  {
+    "word": "CEO",
+    "reading": "<en>c e o</en>",
+    "match_case": true
+  },
+  {
+    "word": "CFO",
+    "reading": "<en>c f o</en>",
+    "match_case": true
+  },
+  {
+    "word": "CTO",
+    "reading": "<en>c t o</en>",
+    "match_case": true
+  },
+  {
+    "word": "COO",
+    "reading": "<en>c o o</en>",
+    "match_case": true
+  },
+  {
+    "word": "SME",
+    "reading": "<en>s m e</en>",
+    "match_case": true
+  },
+  {
+    "word": "B2B",
+    "reading": "<en>b</en> 2 <en>b</en>",
+    "match_case": true
+  },
+  {
+    "word": "B2C",
+    "reading": "<en>b</en> 2 <en>c</en>",
+    "match_case": true
+  },
+  {
+    "word": "KPI",
+    "reading": "<en>k p i</en>",
+    "match_case": true
+  },
+  {
+    "word": "OKR",
+    "reading": "<en>o k r</en>",
+    "match_case": true
+  },
+  {
+    "word": "ROI",
+    "reading": "<en>r o i</en>",
+    "match_case": true
+  },
+  {
+    "word": "ROE",
+    "reading": "<en>r o e</en>",
+    "match_case": true
+  },
+  {
+    "word": "ROA",
+    "reading": "<en>r o a</en>",
+    "match_case": true
+  },
+  {
+    "word": "EBITDA",
+    "reading": "E bít đa",
+    "match_case": true
+  },
+  {
+    "word": "P/E",
+    "reading": "<en>p</en> trên <en>e</en>",
+    "match_case": true
+  },
+  {
+    "word": "FED",
+    "reading": "Phét",
+    "match_case": true
+  },
+  {
+    "word": "WTO",
+    "reading": "Vê kép tê ô",
+    "match_case": true
+  },
+  {
+    "word": "WHO",
+    "reading": "<en>w h o</en>",
+    "match_case": true
+  },
+  {
+    "word": "ADB",
+    "reading": "<en>a d b</en>",
+    "match_case": true
+  },
+  {
+    "word": "FTA",
+    "reading": "<en>f t a</en>",
+    "match_case": true
+  },
+  {
+    "word": "EVFTA",
+    "reading": "<en>e v f t a</en>",
+    "match_case": true
+  },
+  {
+    "word": "CPTPP",
+    "reading": "<en>c p t p p</en>",
+    "match_case": true
+  },
+  {
+    "word": "BRICS",
+    "reading": "<en>bricks</en>",
+    "match_case": true
+  },
+  {
+    "word": "G7",
+    "reading": "Gờ 7",
+    "match_case": true
+  },
+  {
+    "word": "G20",
+    "reading": "Gờ 20",
+    "match_case": true
+  },
+  {
+    "word": "GPU",
+    "reading": "<en>g p u</en>",
+    "match_case": true
+  },
+  {
+    "word": "CPU",
+    "reading": "<en>c p u</en>",
+    "match_case": true
+  },
+  {
+    "word": "API",
+    "reading": "<en>a p i</en>",
+    "match_case": true
+  },
+  {
+    "word": "SaaS",
+    "reading": "<en>sas</en>",
+    "match_case": true
+  },
+  {
+    "word": "IoT",
+    "reading": "<en>i o t</en>",
+    "match_case": true
+  },
+  {
+    "word": "EV",
+    "reading": "<en>e v</en>",
+    "match_case": true
+  },
+  {
+    "word": "5G",
+    "reading": "5 Gờ",
+    "match_case": true
+  },
+  {
+    "word": "6G",
+    "reading": "6 Gờ",
+    "match_case": true
+  },
+  {
+    "word": "STEM",
+    "reading": "<en>stem</en>",
+    "match_case": true
+  },
+  {
+    "word": "IELTS",
+    "reading": "Ai eo",
+    "match_case": true
+  },
+  {
+    "word": "TOEIC",
+    "reading": "Tô ích",
+    "match_case": true
+  },
+  {
+    "word": "QS",
+    "reading": "<en>q s</en>",
+    "match_case": true
+  },
+  {
+    "word": "ESG",
+    "reading": "<en>e s g</en>",
+    "match_case": true
+  },
+  {
+    "word": "F&B",
+    "reading": "<en>f and b</en>",
+    "match_case": true
+  },
+  {
+    "word": "POS",
+    "reading": "<en>p o s</en>",
+    "match_case": true
+  },
+  {
+    "word": "BYD",
+    "reading": "<en>b y d</en>",
+    "match_case": true
+  },
+  {
+    "word": "MG",
+    "reading": "<en>m g</en>",
+    "match_case": true
+  },
+  {
+    "word": "Xanh SM",
+    "reading": "Xanh <en>s m</en>",
+    "match_case": false
+  },
+  {
+    "word": "V-Green",
+    "reading": "Vê <en>green</en>",
+    "match_case": false
+  },
+  {
+    "word": "Vinaxuki",
+    "reading": "Vi na xu ki",
+    "match_case": false
+  },
+  {
+    "word": "Omoda",
+    "reading": "Ô mô đa",
+    "match_case": false
+  },
+  {
+    "word": "Chery",
+    "reading": "Che ri",
+    "match_case": false
+  },
+  {
+    "word": "Geely",
+    "reading": "Gi li",
+    "match_case": false
+  },
+  {
+    "word": "Viettel",
+    "reading": "Việt theo",
+    "match_case": false
+  },
+  {
+    "word": "Thaco",
+    "reading": "Tha cô",
+    "match_case": false
+  },
+  {
+    "word": "VinFast",
+    "reading": "Vin phát",
+    "match_case": false
+  },
+  {
+    "word": "Samsung",
+    "reading": "Sam sung",
+    "match_case": false
+  },
+  {
+    "word": "FPT",
+    "reading": "Ép pê tê",
+    "match_case": true
+  },
+  {
+    "word": "thép ray",
+    "reading": "thép rây",
+    "match_case": false
+  },
+  {
+    "word": "Vinashin",
+    "reading": "Vina-sin",
+    "match_case": false
+  },
+  {
+    "word": "Vinalines",
+    "reading": "Vinalai",
+    "match_case": false
+  },
+  {
+    "word": "Chaebol",
+    "reading": "Che bôn",
+    "match_case": false
+  },
+  {
+    "word": "Daewoo",
+    "reading": "Đe-u",
+    "match_case": false
+  },
+  {
+    "word": "83M",
+    "reading": "tám mươi ba mờ",
+    "match_case": true
+  },
+  {
+    "word": "VAMC",
+    "reading": "Vê a em xê",
+    "match_case": true
+  },
+  {
+    "word": "CMSC",
+    "reading": "Xi em ét xi",
+    "match_case": true
+  },
+  {
+    "word": "Temasek",
+    "reading": "Tê ma xéc",
+    "match_case": false
+  },
+  {
+    "word": "SASAC",
+    "reading": "Xa xắc",
+    "match_case": true
+  },
+  {
+    "word": "Khazanah",
+    "reading": "Kha da na",
+    "match_case": false
+  },
+  {
+    "word": "EVN",
+    "reading": "Ê vê nờ",
+    "match_case": true
+  },
+  {
+    "word": "PVN",
+    "reading": "Pê vê nờ",
+    "match_case": true
+  },
+  {
+    "word": "FTX",
+    "reading": "Ép tê ích",
+    "match_case": true
+  },
+  {
+    "word": "VN-Index",
+    "reading": "Vê en in đếch",
+    "match_case": false
+  },
+  {
+    "word": "OceanBank",
+    "reading": "Ô sần banh",
+    "match_case": false
+  },
+  {
+    "word": "GPBank",
+    "reading": "Gờ pê banh",
+    "match_case": false
+  },
+  {
+    "word": "CBBank",
+    "reading": "Xê bê banh",
+    "match_case": false
+  },
+  {
+    "word": "MobiFone",
+    "reading": "Mô bi phôn",
+    "match_case": false
+  },
+  {
+    "word": "VNPT",
+    "reading": "Vê nờ pê tê",
+    "match_case": true
+  },
+  {
+    "word": "Hyundai",
+    "reading": "Huyên đai",
+    "match_case": false
+  },
+  {
+    "word": "Lehman Brothers",
+    "reading": "Li mân bơ ra dơ",
+    "match_case": false
+  },
+  {
+    "word": "Cartour",
+    "reading": "Ca tua",
+    "match_case": false
+  },
+  {
+    "word": "János Kornai",
+    "reading": "Gia nốt Co nai",
+    "match_case": false
+  },
+  {
+    "word": "EVN Telecom",
+    "reading": "Ê vê nờ Tê lê com",
+    "match_case": false
+  },
+  {
+    "word": "Telecom",
+    "reading": "Tê lê com",
+    "match_case": false
+  },
+  {
+    "word": "Kim Woo-choong",
+    "reading": "Kim U Chung",
+    "match_case": false
+  },
+  {
+    "word": "Hungary",
+    "reading": "Hung ga ri",
+    "match_case": false
+  },
+  {
+    "word": "Italia",
+    "reading": "I ta li a",
+    "match_case": false
+  },
+  {
+    "word": "Temasek Holdings",
+    "reading": "Tê ma xéc Hâu đinh",
+    "match_case": false
+  },
+  {
+    "word": "Holdings",
+    "reading": "Hâu đinh",
+    "match_case": false
+  },
+  {
+    "word": "Malaysia Airlines",
+    "reading": "Ma lai xi a E lai",
+    "match_case": false
+  },
+  {
+    "word": "Airlines",
+    "reading": "E lai",
+    "match_case": false
+  },
+  {
+    "word": "58/NQ-CP",
+    "reading": "năm mươi tám Nờ Quy Xê Pê",
+    "match_case": false
+  },
+  {
+    "word": "NQ-CP",
+    "reading": "Nờ Quy Xê Pê",
+    "match_case": false
+  },
+  {
+    "word": "khóa XIII",
+    "reading": "khóa mười ba",
+    "match_case": false
+  },
+  {
+    "word": "World Bank",
+    "reading": "Uôn Banh",
+    "match_case": false
+  },
+  {
+    "word": "Volkswagen",
+    "reading": "Phôn xơ va ghen",
+    "match_case": false
+  },
+  {
+    "word": "Evergrande",
+    "reading": "E vơ gran",
+    "match_case": false
+  },
+  {
+    "word": "Proton",
+    "reading": "Pờ rô tôn",
+    "match_case": false
+  },
+  {
+    "word": "Jaecoo",
+    "reading": "Giây cu",
+    "match_case": false
+  },
+  {
+    "word": "Geleximco",
+    "reading": "Gê lếch xim cô",
+    "match_case": false
+  },
+  {
+    "word": "KUKA",
+    "reading": "Cu ca",
+    "match_case": true
+  },
+  {
+    "word": "ABB",
+    "reading": "A bê bê",
+    "match_case": true
+  },
+  {
+    "word": "Vingroup",
+    "reading": "Vin gờ rúp",
+    "match_case": false
+  },
+  {
+    "word": "Vinhomes",
+    "reading": "Vin hôm",
+    "match_case": false
+  },
+  {
+    "word": "Toyota",
+    "reading": "Tô dô ta",
+    "match_case": false
+  },
+  {
+    "word": "Honda",
+    "reading": "Hôn đa",
+    "match_case": false
+  },
+  {
+    "word": "Mitsubishi",
+    "reading": "Mít xu bi si",
+    "match_case": false
+  },
+  {
+    "word": "Mazda",
+    "reading": "Mát đa",
+    "match_case": false
+  },
+  {
+    "word": "Ford",
+    "reading": "Pho",
+    "match_case": false
+  },
+  {
+    "word": "Mercedes",
+    "reading": "Mẹc xê đét",
+    "match_case": false
+  },
+  {
+    "word": "BMW",
+    "reading": "Bê em vê",
+    "match_case": true
+  },
+  {
+    "word": "Tesla",
+    "reading": "Tét la",
+    "match_case": false
+  },
+  {
+    "word": "Bosch",
+    "reading": "Bốt",
+    "match_case": false
+  },
+  {
+    "word": "Magna",
+    "reading": "Mắc na",
+    "match_case": false
+  },
+  {
+    "word": "Pininfarina",
+    "reading": "Pi nin pha ri na",
+    "match_case": false
+  },
+  {
+    "word": "Country Garden",
+    "reading": "Can tri Ga đần",
+    "match_case": false
+  },
+  {
+    "word": "Landmark 81",
+    "reading": "Len mác 81",
+    "match_case": false
+  },
+  {
+    "word": "Nasdaq",
+    "reading": "Nát đắc",
+    "match_case": false
+  }
+]

@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Regular.ttf") format("truetype");
+        font-weight: 400;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Bold.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-ExtraBold.ttf") format("truetype");
+        font-weight: 800;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "InterTight";
+        src: url("assets/fonts/InterTight-700.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-600.ttf") format("truetype");
+        font-weight: 600;
+        font-display: block;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+        background: #141413;
+        color: #ede9df;
+        font-family: "BeVietnamPro", "Noto Sans JP", "InterTight", sans-serif;
+      }
+      #root {
+        position: relative;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 84px 112px;
+      }
+      .stage.vertical {
+        padding: 200px 64px 260px 64px;
+      }
+      .panel {
+        width: 100%;
+        max-width: 1520px;
+        background: #1e1d1b;
+        border: 1.5px solid #33312c;
+        border-radius: 6px;
+        padding: 46px 56px;
+        display: flex;
+        flex-direction: column;
+        gap: 32px;
+      }
+      .panel.transparent-card {
+        max-width: 1180px;
+        background: rgba(20, 20, 19, 0.9);
+        border-color: rgba(216, 162, 58, 0.45);
+      }
+      .panel.light {
+        background: #f7f5f0;
+        border-color: #d6d0c4;
+        color: #152233;
+      }
+      .panel.light.transparent-card {
+        background: rgba(247, 245, 240, 0.94);
+      }
+      .kicker {
+        font-family: "IBMPlexMono", "Noto Sans JP", monospace;
+        font-size: 18px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #d8a23a;
+        margin-bottom: 8px;
+      }
+      .panel.light .kicker {
+        color: #1d4e89;
+      }
+      .title {
+        font-size: 44px;
+        font-weight: 800;
+        line-height: 1.2;
+      }
+      .bars {
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+      }
+      .bar-row {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .bar-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font-size: 26px;
+        font-weight: 700;
+      }
+      .bar-val {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 28px;
+      }
+      .bar-track {
+        width: 100%;
+        height: 30px;
+        background: rgba(128, 128, 128, 0.22);
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .bar-fill {
+        height: 100%;
+        border-radius: 3px;
+        transform-origin: left center;
+      }
+      .source-note {
+        font-family: "IBMPlexMono", "Noto Sans JP", monospace;
+        font-size: 16px;
+        opacity: 0.7;
+        border-top: 1px solid rgba(128, 128, 128, 0.28);
+        padding-top: 16px;
+        display: flex;
+        justify-content: space-between;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{DURATION}}"
+      data-width="{{WIDTH}}"
+      data-height="{{HEIGHT}}"
+    >
+      <div id="stage-clip" class="clip stage" data-start="0" data-duration="{{DURATION}}" data-track-index="0">
+        <div id="panel" class="panel">
+          <div>
+            <div id="kicker" class="kicker">COMPARATIVE INDEX</div>
+            <div id="title" class="title">Structural Cost Comparison</div>
+          </div>
+          <div id="bars" class="bars"></div>
+          <div class="source-note" data-readcheck="pass">
+            <span id="source-left">ZERO-ORIGIN SCALE</span>
+            <span id="unit-right">UNIT: INDEX</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 4.5;
+      const w = Number("{{WIDTH}}") || 1920;
+      const h = Number("{{HEIGHT}}") || 1080;
+
+      const stage = document.getElementById("stage-clip");
+      const panel = document.getElementById("panel");
+      if (h > w) stage.classList.add("vertical");
+
+      const palette = String(props.palette || props.theme || "tactile_doc_dark").toLowerCase();
+      const isTransparent = Boolean(props.transparent || palette === "transparent_overlay");
+      if (isTransparent) {
+        document.documentElement.style.background = "transparent";
+        document.body.style.background = "transparent";
+        panel.classList.add("transparent-card");
+      } else if (palette === "editorial_print" || palette === "editorial_light") {
+        document.documentElement.style.background = "#f7f5f0";
+        document.body.style.background = "#f7f5f0";
+        panel.classList.add("light");
+      } else if (palette === "science_slate") {
+        document.documentElement.style.background = "#11161d";
+        document.body.style.background = "#11161d";
+      }
+
+      document.getElementById("kicker").textContent = String(props.kicker || "DATA COMPARISON");
+      document.getElementById("title").textContent = String(props.title || props.headline || "Metric Breakdown");
+      document.getElementById("source-left").textContent = String(props.source || "ZERO-ORIGIN SCALE");
+      document.getElementById("unit-right").textContent = String(props.unit || "");
+
+      const rawItems = Array.isArray(props.items) && props.items.length
+        ? props.items.slice(0, 5)
+        : [
+            { label: "Group A", value: 164, highlight: true },
+            { label: "Group B", value: 128 },
+            { label: "Group C", value: 104 },
+          ];
+      const maxVal = Math.max(
+        1,
+        Number(props.max_value || 0),
+        ...rawItems.map((it) => Math.abs(Number(it.value || 0)))
+      );
+      const prefix = String(props.prefix || "");
+      const suffix = String(props.suffix || "");
+      const decimals = Number.isFinite(Number(props.decimals)) ? Number(props.decimals) : 0;
+
+      const defaultColors = ["#d8a23a", "#1f6f64", "#2e5a88", "#767269", "#8c7a5b"];
+      const barsEl = document.getElementById("bars");
+
+      const tl = gsap.timeline({ paused: true });
+      tl.from("#panel", { y: 24, opacity: 0, duration: 0.42, ease: "power3.out" }, 0.05);
+
+      rawItems.forEach((it, idx) => {
+        const val = Number(it.value || 0);
+        const pct = Math.max(3, Math.min(100, (Math.abs(val) / maxVal) * 100));
+        const color = it.color || (it.alert ? "#c84b31" : (it.highlight ? "#d8a23a" : defaultColors[idx % defaultColors.length]));
+
+        const row = document.createElement("div");
+        row.className = "bar-row";
+
+        const meta = document.createElement("div");
+        meta.className = "bar-meta";
+
+        const lbl = document.createElement("span");
+        lbl.textContent = String(it.label || "Item " + (idx + 1));
+
+        const valEl = document.createElement("span");
+        valEl.className = "bar-val";
+        valEl.setAttribute("data-readcheck", "pass");
+        valEl.style.color = color;
+        valEl.id = "val-" + idx;
+        valEl.textContent = prefix + (decimals > 0 ? (0).toFixed(decimals) : "0") + suffix;
+
+        meta.appendChild(lbl);
+        meta.appendChild(valEl);
+
+        const track = document.createElement("div");
+        track.className = "bar-track";
+
+        const fill = document.createElement("div");
+        fill.className = "bar-fill";
+        fill.id = "fill-" + idx;
+        fill.style.width = pct.toFixed(2) + "%";
+        fill.style.background = color;
+        track.appendChild(fill);
+
+        row.appendChild(meta);
+        row.appendChild(track);
+        barsEl.appendChild(row);
+
+        const t0 = 0.28 + idx * 0.14;
+        tl.from(fill, { scaleX: 0, duration: 0.85, ease: "power3.out" }, t0);
+        const state = { v: 0 };
+        tl.to(
+          state,
+          {
+            v: val,
+            duration: 0.85,
+            ease: "power3.out",
+            onUpdate: () => {
+              const txt = decimals > 0 ? state.v.toFixed(decimals) : String(Math.round(state.v));
+              valEl.textContent = prefix + txt + suffix;
+            },
+          },
+          t0
+        );
+      });
+
+      if (isTransparent && dur >= 1.8) {
+        tl.to("#panel", { y: 16, opacity: 0, duration: 0.32, ease: "power2.in" }, Math.max(0.9, dur - 0.38));
+      }
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

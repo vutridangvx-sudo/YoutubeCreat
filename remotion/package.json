@@ -1,0 +1,23 @@
+{
+  "name": "social-video-pipeline-remotion",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline Vietnamese-ready Remotion motion graphics compositions for social-video-pipeline",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts"
+  },
+  "dependencies": {
+    "@remotion/bundler": "^4.0.400",
+    "@remotion/cli": "^4.0.400",
+    "@remotion/renderer": "^4.0.400",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.400"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "typescript": "^5.7.2"
+  }
+}

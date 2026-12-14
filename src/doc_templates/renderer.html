@@ -1,0 +1,3026 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dark-Mode Documentary Renderer — Góc Nhìn Của Vũ</title>
+<style>
+__FONT_FACE_CSS__
+
+:root {
+  --bg-deep: #0D1117;
+  --bg-mid: #161B22;
+  --bg-card: #161B22;
+  --bg-card-solid: #161B22;
+  --grid-line: #161B22;
+  --border-subtle: #30363D;
+  --text-primary: #F0F6FC;
+  --text-secondary: #8B949E;
+  --accent-blue: #38BDF8;
+  --accent-red: #EF4444;
+  --accent-green: #10B981;
+  --accent-amber: #F59E0B;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 1;
+  font-variant-numeric: tabular-nums;
+}
+
+#stage {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  overflow: hidden;
+  background: #0D1117;
+}
+#stage.vertical {
+  width: 1080px;
+  height: 1920px;
+}
+html.transparent-bg, body.transparent-bg, #stage.transparent-bg {
+  background: transparent !important;
+}
+#stage.transparent-bg #grid-overlay,
+#stage.transparent-bg #vignette {
+  display: none !important;
+}
+
+/* Subtle #161B22 coordinate grid on #0D1117 ground */
+#grid-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-image:
+    linear-gradient(to right, #161B22 1px, transparent 1px),
+    linear-gradient(to bottom, #161B22 1px, transparent 1px);
+  background-size: 72px 72px;
+  opacity: 0.88;
+  pointer-events: none;
+}
+
+/* Tactile documentary film grain (opacity: 0.03) */
+#grain-overlay {
+  position: absolute;
+  inset: -40px;
+  z-index: 1;
+  opacity: 0.035;
+  background-image: radial-gradient(#F0F6FC 0.75px, transparent 0.75px), radial-gradient(#8B949E 0.75px, #0D1117 0.75px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+  pointer-events: none;
+}
+
+/* Soft documentary edge vignette */
+#vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: radial-gradient(ellipse 80% 78% at 50% 50%, transparent 52%, rgba(4, 7, 16, 0.72) 100%);
+  pointer-events: none;
+}
+
+#canvas-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
+
+.doc-header {
+  position: absolute;
+  top: 56px;
+  left: 96px;
+  right: 260px;
+  z-index: 10;
+}
+.vertical .doc-header {
+  top: 150px;
+  left: 56px;
+  right: 56px;
+}
+
+.doc-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-amber);
+  margin-bottom: 10px;
+}
+.doc-kicker-bar {
+  width: 30px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent-amber);
+}
+.doc-title {
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1.16;
+  color: var(--text-primary);
+  letter-spacing: -0.015em;
+}
+.vertical .doc-title {
+  font-size: 44px;
+}
+.doc-subtitle {
+  margin-top: 8px;
+  font-size: 26px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.36;
+}
+.vertical .doc-subtitle {
+  font-size: 26px;
+}
+
+.doc-source {
+  position: absolute;
+  bottom: 44px;
+  left: 96px;
+  font-size: 26px;
+  font-weight: 500;
+  color: #8B949E;
+  background: #161B22;
+  border: 1.5px solid #30363D;
+  padding: 8px 18px;
+  border-radius: 8px;
+  z-index: 12;
+}
+.vertical .doc-source {
+  bottom: 380px;
+  left: 56px;
+  font-size: 26px;
+}
+
+.callout-pill {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 22px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1.5px solid var(--accent-amber);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 24px rgba(245, 158, 11, 0.18);
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.32;
+  max-width: 680px;
+  z-index: 15;
+}
+.callout-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent-amber);
+  box-shadow: 0 0 12px var(--accent-amber);
+  flex-shrink: 0;
+}
+
+svg.layer-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg-media-layer" style="position:absolute;inset:0;overflow:hidden;z-index:0;display:none">
+    <img id="bg-media-img" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:center center;will-change:transform" />
+    <div id="bg-media-scrim" style="position:absolute;inset:0;pointer-events:none"></div>
+  </div>
+  <div id="grid-overlay"></div>
+  <div id="grain-overlay"></div>
+  <div id="vignette"></div>
+  <div id="canvas-root"></div>
+</div>
+
+<script>
+window.__WORLD_GEOJSON__ = /*__WORLD_GEOJSON_DATA__*/null;
+</script>
+<script>
+(function() {
+  const TOKENS = {
+    bgDeep: '#0D1117',
+    bgMid: '#161B22',
+    cardBg: '#161B22',
+    grid: '#161B22',
+    border: '#30363D',
+    text: '#F0F6FC',
+    muted: '#8B949E',
+    blue: '#38BDF8',
+    red: '#EF4444',
+    green: '#10B981',
+    amber: '#F59E0B',
+  };
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function easeOutCubic(x) { const c = clamp(x, 0, 1); return 1 - Math.pow(1 - c, 3); }
+  function easeOutQuart(x) { const c = clamp(x, 0, 1); return 1 - Math.pow(1 - c, 4); }
+  function easeInOutCubic(x) {
+    const c = clamp(x, 0, 1);
+    return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+  }
+  function easeOutBack(x) {
+    const c = clamp(x, 0, 1);
+    const c1 = 1.45;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(c - 1, 3) + c1 * Math.pow(c - 1, 2);
+  }
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function resolveColor(c, fallback) {
+    if (!c) return fallback || TOKENS.blue;
+    const low = String(c).trim().toLowerCase();
+    const map = {
+      blue: TOKENS.blue, cyan: TOKENS.blue,
+      red: TOKENS.red, crimson: TOKENS.red, alert: TOKENS.red,
+      green: TOKENS.green, emerald: TOKENS.green, growth: TOKENS.green,
+      amber: TOKENS.amber, gold: TOKENS.amber, yellow: TOKENS.amber, orange: TOKENS.amber,
+      white: TOKENS.text, muted: TOKENS.muted,
+    };
+    return map[low] || c;
+  }
+  function fmtNumVi(v, decimals) {
+    if (!isFinite(v)) return '0';
+    const d = decimals != null ? decimals : (Math.abs(v - Math.round(v)) < 0.04 ? 0 : 1);
+    const fixed = v.toFixed(d);
+    const parts = fixed.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return parts.length > 1 ? parts[0] + ',' + parts[1] : parts[0];
+  }
+
+  let SCENE_CFG = null;
+  let CANVAS_W = 1920;
+  let CANVAS_H = 1080;
+
+  function _collectSpecImages(spec) {
+    if (!spec || typeof spec !== 'object') return [];
+    const urls = [];
+    const pushUrl = (u) => {
+      if (typeof u === 'string' && u.trim() && !urls.includes(u.trim())) urls.push(u.trim());
+    };
+    pushUrl(spec.bg_image);
+    pushUrl(spec.panel_image);
+    if (spec.left) pushUrl(spec.left.image);
+    if (spec.right) pushUrl(spec.right.image);
+    if (Array.isArray(spec.branches)) {
+      spec.branches.forEach(br => pushUrl(br && br.image));
+    }
+    return urls;
+  }
+
+  function _preloadImages(urls) {
+    if (!urls.length) return Promise.resolve();
+    const loaders = urls.map(url => new Promise(resolve => {
+      const img = new Image();
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      img.onload = () => {
+        if (img.decode) img.decode().then(finish).catch(finish);
+        else finish();
+      };
+      img.onerror = finish;
+      img.src = url;
+      setTimeout(finish, 4000);
+    }));
+    return Promise.all(loaders);
+  }
+
+  function _getScrimGradient(mode) {
+    if (mode === 'editorial_left') {
+      return 'linear-gradient(90deg, rgba(13,17,23,0.90) 0%, rgba(13,17,23,0.74) 50%, rgba(13,17,23,0.42) 100%)';
+    }
+    if (mode === 'editorial_bottom') {
+      return 'linear-gradient(180deg, rgba(13,17,23,0.52) 0%, rgba(13,17,23,0.45) 45%, rgba(13,17,23,0.88) 100%)';
+    }
+    if (mode === 'vignette_center') {
+      return 'radial-gradient(ellipse 70% 65% at 50% 50%, rgba(13,17,23,0.46) 0%, rgba(13,17,23,0.78) 100%)';
+    }
+    return 'linear-gradient(180deg, rgba(13,17,23,0.58) 0%, rgba(13,17,23,0.36) 50%, rgba(13,17,23,0.72) 100%)';
+  }
+
+  function _kenBurnsTransform(mode, u) {
+    const p = clamp(u, 0, 1);
+    if (mode === 'zoom_out') {
+      return `scale(${lerp(1.15, 1.06, p).toFixed(4)})`;
+    }
+    if (mode === 'pan_right') {
+      return `scale(1.14) translateX(${lerp(-2.5, 2.5, p).toFixed(3)}%)`;
+    }
+    if (mode === 'pan_left') {
+      return `scale(1.14) translateX(${lerp(2.5, -2.5, p).toFixed(3)}%)`;
+    }
+    return `scale(${lerp(1.06, 1.15, p).toFixed(4)})`;
+  }
+
+  window.__DOC_INIT__ = async function(cfg, width, height) {
+    SCENE_CFG = cfg;
+    const outW = width || window.innerWidth || 1920;
+    const outH = height || window.innerHeight || 1080;
+    const isVert = outH > outW;
+    CANVAS_W = isVert ? 1080 : 1920;
+    CANVAS_H = isVert ? 1920 : 1080;
+    const stage = document.getElementById('stage');
+    if (isVert) stage.classList.add('vertical');
+    else stage.classList.remove('vertical');
+    if (cfg && cfg.transparent) {
+      document.documentElement.classList.add('transparent-bg');
+      document.body.classList.add('transparent-bg');
+      stage.classList.add('transparent-bg');
+    } else {
+      document.documentElement.classList.remove('transparent-bg');
+      document.body.classList.remove('transparent-bg');
+      stage.classList.remove('transparent-bg');
+    }
+    const sx = outW / CANVAS_W;
+    const sy = outH / CANVAS_H;
+    stage.style.transform = `scale(${sx.toFixed(6)}, ${sy.toFixed(6)})`;
+
+    const spec = (cfg && (cfg.spec || cfg)) || {};
+    const bgLayer = document.getElementById('bg-media-layer');
+    const bgImg = document.getElementById('bg-media-img');
+    const bgScrim = document.getElementById('bg-media-scrim');
+    const gridEl = document.getElementById('grid-overlay');
+    if (spec.bg_image && !(cfg && cfg.transparent)) {
+      bgLayer.style.display = 'block';
+      bgImg.src = spec.bg_image;
+      const br = spec.bg_brightness != null ? Number(spec.bg_brightness) : 0.68;
+      bgImg.style.filter = `saturate(0.80) contrast(1.06) brightness(${br.toFixed(2)})`;
+      bgScrim.style.background = _getScrimGradient(spec.bg_scrim || 'subtle');
+      stage.style.background = '#0D1117';
+      if (gridEl) gridEl.style.opacity = '0.26';
+    } else {
+      bgLayer.style.display = 'none';
+      bgImg.removeAttribute('src');
+      if (gridEl) gridEl.style.opacity = '1';
+    }
+
+    await _preloadImages(_collectSpecImages(spec));
+    window.__DOC_RENDER__(0, cfg.duration || 5.0);
+  };
+
+  function headerHtml(kicker, title, subtitle, alpha) {
+    const op = clamp(alpha, 0, 1).toFixed(3);
+    const ty = ((1 - clamp(alpha, 0, 1)) * 16).toFixed(1);
+    return `
+      <div class="doc-header" style="opacity:${op};transform:translateY(${ty}px)">
+        ${kicker ? `<div class="doc-kicker"><span class="doc-kicker-bar"></span><span>${escHtml(kicker)}</span></div>` : ''}
+        ${title ? `<div class="doc-title">${escHtml(title)}</div>` : ''}
+        ${subtitle ? `<div class="doc-subtitle">${escHtml(subtitle)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  function sourceHtml(source, alpha) {
+    if (!source) return '';
+    return `<div class="doc-source" style="opacity:${clamp(alpha, 0, 1).toFixed(3)}">Nguồn: ${escHtml(source)}</div>`;
+  }
+
+  // =========================================================================
+  // 1. CHART RENDERER (line | bar | horizontal_bar | donut | ranking)
+  // =========================================================================
+  function renderChart(root, spec, t, dur) {
+    const W = CANVAS_W, H = CANVAS_H;
+    const isVert = H > W;
+    const ctype = (spec.chart_type || 'line').toLowerCase();
+    const xLabels = spec.x_labels || [];
+    const series = spec.series || [];
+    const unit = spec.unit || (series[0] && series[0].unit) || '';
+    const hp = spec.highlight_point || null;
+    const callout = spec.callout_text || '';
+    const calloutAt = (spec.callout_at_ratio != null ? spec.callout_at_ratio : 0.56) * dur;
+
+    const pHead = easeOutCubic(t / 0.55);
+    const pDraw = easeOutQuart((t - 0.18) / Math.max(1.0, Math.min(2.6, dur * 0.58)));
+    const pCall = callout ? easeOutBack((t - calloutAt) / 0.45) : 0;
+    const pFadeOut = t > dur - 0.25 ? clamp((dur - t) / 0.25, 0.2, 1) : 1;
+
+    // Main chart card bounds (respecting >=5% safe margin: 96px horizontal, 54px vertical)
+    const cardX = isVert ? 54 : 96;
+    const cardY = isVert ? 360 : 210;
+    const cardW = W - cardX * 2;
+    const cardH = isVert ? (H - 360 - 440) : (H - 210 - 114);
+
+    const hasMediaBg = Boolean((spec.bg_image && !(SCENE_CFG && SCENE_CFG.transparent)) || (SCENE_CFG && SCENE_CFG.transparent));
+    const cardFill = hasMediaBg ? 'rgba(13, 17, 23, 0.72)' : 'rgba(15, 23, 42, 0.86)';
+
+    let svgBody = `
+      <defs>
+        <filter id="glowBlue" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="6" result="blur" />
+          <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+        <filter id="glowAmber" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="8" result="blur" />
+          <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs>
+      <rect x="${cardX}" y="${cardY}" width="${cardW}" height="${cardH}" rx="22"
+            fill="${cardFill}" stroke="rgba(148, 163, 184, 0.24)" stroke-width="1.5" />
+    `;
+
+    if (ctype === 'line') {
+      const padL = isVert ? 86 : 112;
+      const padR = isVert ? 46 : 74;
+      const padT = isVert ? 92 : 84;
+      const padB = isVert ? 96 : 86;
+      const px0 = cardX + padL, px1 = cardX + cardW - padR;
+      const py0 = cardY + padT, py1 = cardY + cardH - padB;
+      const pw = px1 - px0, ph = py1 - py0;
+
+      let allVals = [];
+      series.forEach(s => (s.values || []).forEach(v => allVals.push(Number(v) || 0)));
+      let yMin = spec.y_min != null ? Number(spec.y_min) : Math.min(0, ...allVals);
+      let yMax = spec.y_max != null ? Number(spec.y_max) : Math.max(10, ...allVals) * 1.16;
+      if (yMax <= yMin) yMax = yMin + 10;
+
+      // Y gridlines
+      const ticks = 5;
+      for (let i = 0; i <= ticks; i++) {
+        const frac = i / ticks;
+        const gy = py1 - frac * ph;
+        const val = yMin + frac * (yMax - yMin);
+        svgBody += `<line x1="${px0}" y1="${gy.toFixed(1)}" x2="${px1}" y2="${gy.toFixed(1)}"
+                          stroke="${i === 0 ? 'rgba(248,250,252,0.28)' : 'rgba(255,255,255,0.08)'}"
+                          stroke-width="${i === 0 ? 1.8 : 1}" stroke-dasharray="${i === 0 ? '' : '6 6'}" />`;
+        svgBody += `<text x="${px0 - 16}" y="${(gy + 6).toFixed(1)}" text-anchor="end"
+                          fill="#94A3B8" font-size="${isVert ? 19 : 20}" font-weight="600">${escHtml(fmtNumVi(val) + unit)}</text>`;
+      }
+
+      // X labels
+      const nPts = Math.max(2, xLabels.length, series[0] ? series[0].values.length : 2);
+      for (let i = 0; i < nPts; i++) {
+        const gx = px0 + (i / Math.max(1, nPts - 1)) * pw;
+        svgBody += `<line x1="${gx.toFixed(1)}" y1="${py0}" x2="${gx.toFixed(1)}" y2="${py1}"
+                          stroke="rgba(255,255,255,0.045)" stroke-width="1" />`;
+        if (xLabels[i] != null) {
+          svgBody += `<text x="${gx.toFixed(1)}" y="${(py1 + 38).toFixed(1)}" text-anchor="middle"
+                            fill="#CBD5E1" font-size="${isVert ? 19 : 21}" font-weight="600">${escHtml(xLabels[i])}</text>`;
+        }
+      }
+
+      // Threshold horizontal alert line (e.g., > 20% / year)
+      if (spec.threshold_line) {
+        const thVal = Number(spec.threshold_line.value || 20);
+        const thY = py1 - ((thVal - yMin) / (yMax - yMin)) * ph;
+        const thCol = resolveColor(spec.threshold_line.color || TOKENS.red, TOKENS.red);
+        const thShow = easeOutCubic((t - Math.min(dur * 0.4, 1.2)) / 0.6);
+        if (thShow > 0.02) {
+          const thLbl = spec.threshold_line.label || (fmtNumVi(thVal) + unit);
+          svgBody += `
+            <line x1="${px0}" y1="${thY.toFixed(1)}" x2="${lerp(px0, px1, thShow).toFixed(1)}" y2="${thY.toFixed(1)}"
+                  stroke="${thCol}" stroke-width="2.8" stroke-dasharray="10 8" stroke-opacity="0.92" />
+            <rect x="${(px1 - 230).toFixed(1)}" y="${(thY - 36).toFixed(1)}" width="224" height="32" rx="8"
+                  fill="${thCol}" fill-opacity="0.95" />
+            <text x="${(px1 - 118).toFixed(1)}" y="${(thY - 14).toFixed(1)}" text-anchor="middle"
+                  fill="#0D1117" font-size="18" font-weight="900">${escHtml(thLbl)}</text>
+          `;
+        }
+      }
+
+      // Legend (top-right inside card)
+      let legX = px1;
+      for (let si = series.length - 1; si >= 0; si--) {
+        const s = series[si];
+        const col = resolveColor(s.color, TOKENS.blue);
+        const lbl = s.name || '';
+        const estW = lbl.length * 13 + 56;
+        legX -= estW;
+        svgBody += `
+          <rect x="${legX}" y="${cardY + 28}" width="26" height="6" rx="3" fill="${col}" />
+          <text x="${legX + 34}" y="${cardY + 37}" fill="#E2E8F0" font-size="20" font-weight="700">${escHtml(lbl)}</text>
+        `;
+      }
+
+      // Series progressive curves + area fills
+      series.forEach((s, si) => {
+        const vals = s.values || [];
+        if (vals.length < 2) return;
+        const col = resolveColor(s.color, TOKENS.blue);
+        const pts = vals.map((v, vi) => ({
+          x: px0 + (vi / (vals.length - 1)) * pw,
+          y: py1 - ((v - yMin) / (yMax - yMin)) * ph,
+          v: v,
+          idx: vi
+        }));
+
+        const segF = pDraw * (pts.length - 1);
+        const vis = [pts[0]];
+        for (let k = 0; k < pts.length - 1; k++) {
+          if (segF >= k + 1) {
+            vis.push(pts[k + 1]);
+          } else if (segF > k) {
+            const sub = segF - k;
+            vis.push({
+              x: lerp(pts[k].x, pts[k + 1].x, sub),
+              y: lerp(pts[k].y, pts[k + 1].y, sub),
+              v: lerp(pts[k].v, pts[k + 1].v, sub),
+              idx: -1
+            });
+            break;
+          }
+        }
+
+        if (vis.length >= 2) {
+          const linePath = vis.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+          const areaPath = `${linePath} L${vis[vis.length - 1].x.toFixed(1)},${py1.toFixed(1)} L${vis[0].x.toFixed(1)},${py1.toFixed(1)} Z`;
+          const gradId = `areaGrad_${si}`;
+          svgBody += `
+            <defs>
+              <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="${col}" stop-opacity="0.28" />
+                <stop offset="100%" stop-color="${col}" stop-opacity="0.01" />
+              </linearGradient>
+            </defs>
+            <path d="${areaPath}" fill="url(#${gradId})" />
+            <path d="${linePath}" fill="none" stroke="${col}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#glowBlue)" />
+          `;
+
+          // Dots & end value badges
+          vis.forEach((p, idx) => {
+            if (p.idx < 0) return;
+            const isHp = hp && (hp.series_index == null || hp.series_index === si) &&
+              (hp.index === p.idx || (hp.label && xLabels[p.idx] === hp.label));
+            if (isHp) {
+              const pulse = 0.5 + 0.5 * Math.sin(t * 6.5);
+              svgBody += `
+                <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(18 + pulse * 12).toFixed(1)}"
+                        fill="none" stroke="${TOKENS.amber}" stroke-width="2.5" stroke-opacity="${(0.75 - pulse * 0.45).toFixed(2)}" />
+                <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="10.5"
+                        fill="${TOKENS.amber}" stroke="#0B1020" stroke-width="3.5" filter="url(#glowAmber)" />
+              `;
+              const hpText = hp.display || hp.value || (fmtNumVi(p.v) + (s.unit || unit));
+              const badgeW = Math.max(110, String(hpText).length * 16 + 34);
+              const bx = clamp(p.x - badgeW / 2, px0 + 8, px1 - badgeW - 8);
+              const by = Math.max(py0 + 6, p.y - 62);
+              svgBody += `
+                <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${badgeW}" height="42" rx="10"
+                      fill="${TOKENS.amber}" />
+                <text x="${(bx + badgeW / 2).toFixed(1)}" y="${(by + 28).toFixed(1)}" text-anchor="middle"
+                      fill="#0B1020" font-size="22" font-weight="900">${escHtml(hpText)}</text>
+              `;
+            } else {
+              svgBody += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="6" fill="#0B1020" stroke="${col}" stroke-width="3.5" />`;
+              if (idx === vis.length - 1 || idx === 0) {
+                const dv = (s.display_values && s.display_values[p.idx]) || (fmtNumVi(p.v) + (s.unit || unit));
+                svgBody += `<text x="${p.x.toFixed(1)}" y="${(p.y - 16).toFixed(1)}" text-anchor="middle"
+                                  fill="${col}" font-size="19" font-weight="800">${escHtml(dv)}</text>`;
+              }
+            }
+          });
+        }
+      });
+
+    } else if (ctype === 'bar') {
+      const padL = isVert ? 82 : 108, padR = 54, padT = 82, padB = 96;
+      const px0 = cardX + padL, px1 = cardX + cardW - padR;
+      const py0 = cardY + padT, py1 = cardY + cardH - padB;
+      const pw = px1 - px0, ph = py1 - py0;
+
+      let allVals = [];
+      series.forEach(s => (s.values || []).forEach(v => allVals.push(Number(v) || 0)));
+      const yMax = spec.y_max != null ? Number(spec.y_max) : Math.max(10, ...allVals) * 1.18;
+
+      for (let i = 0; i <= 4; i++) {
+        const frac = i / 4;
+        const gy = py1 - frac * ph;
+        svgBody += `<line x1="${px0}" y1="${gy.toFixed(1)}" x2="${px1}" y2="${gy.toFixed(1)}"
+                          stroke="${i === 0 ? 'rgba(248,250,252,0.3)' : 'rgba(255,255,255,0.08)'}" stroke-width="${i === 0 ? 1.8 : 1}" />`;
+        svgBody += `<text x="${px0 - 16}" y="${(gy + 6).toFixed(1)}" text-anchor="end"
+                          fill="#94A3B8" font-size="19" font-weight="600">${escHtml(fmtNumVi(frac * yMax) + unit)}</text>`;
+      }
+
+      const nCat = Math.max(1, xLabels.length, series[0] ? series[0].values.length : 1);
+      const nSer = Math.max(1, series.length);
+      const slotW = pw / nCat;
+      const groupW = Math.min(slotW * 0.72, nSer * 130);
+      const barW = Math.max(24, (groupW - (nSer - 1) * 12) / nSer);
+
+      for (let ci = 0; ci < nCat; ci++) {
+        const slotCx = px0 + slotW * (ci + 0.5);
+        const startX = slotCx - groupW / 2;
+        series.forEach((s, si) => {
+          const val = Number((s.values || [])[ci] || 0);
+          const delay = 0.15 + (ci * 0.16 + si * 0.08);
+          const pb = easeOutQuart((t - delay) / Math.max(0.75, Math.min(1.4, dur * 0.35)));
+          const bh = Math.max(2, (val / yMax) * ph * pb);
+          const bx = startX + si * (barW + 12);
+          const by = py1 - bh;
+
+          const isHp = hp && (hp.index === ci || (hp.label && xLabels[ci] === hp.label));
+          const dimOthers = Boolean(spec.dim_non_highlight && hp);
+          const col = isHp
+            ? resolveColor(hp.color || TOKENS.amber, TOKENS.amber)
+            : resolveColor((s.colors && s.colors[ci]) || s.color, TOKENS.blue);
+          const barOp = isHp ? 0.96 : (dimOthers ? 0.28 : 0.85);
+
+          svgBody += `
+            <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}"
+                  rx="10" fill="${col}" fill-opacity="${barOp}"
+                  stroke="${isHp ? '#F8FAFC' : 'none'}" stroke-width="${isHp ? 2.5 : 0}" />
+          `;
+          if (pb > 0.12) {
+            const disp = (s.display_values && s.display_values[ci]) || (fmtNumVi(val * pb) + (s.unit || unit));
+            svgBody += `<text x="${(bx + barW / 2).toFixed(1)}" y="${(by - 14).toFixed(1)}" text-anchor="middle"
+                              fill="${isHp ? TOKENS.amber : (dimOthers ? '#94A3B8' : '#F8FAFC')}" font-size="${isVert ? 22 : 24}" font-weight="800">${escHtml(disp)}</text>`;
+          }
+          const bBadge = spec.bar_badges && spec.bar_badges[ci];
+          if (bBadge && pb > 0.8) {
+            const bwB = Math.max(210, String(bBadge).length * 13 + 36);
+            const bbx = clamp(bx + barW / 2 - bwB / 2, px0 + 4, px1 - bwB - 4);
+            const bby = Math.max(py0 + 8, by - 72);
+            svgBody += `
+              <rect x="${bbx.toFixed(1)}" y="${bby.toFixed(1)}" width="${bwB}" height="38" rx="9"
+                    fill="#EF4444" stroke="#F8FAFC" stroke-width="1.5" />
+              <text x="${(bbx + bwB / 2).toFixed(1)}" y="${(bby + 25).toFixed(1)}" text-anchor="middle"
+                    fill="#F8FAFC" font-size="18" font-weight="800">${escHtml(bBadge)}</text>
+            `;
+          }
+        });
+        if (xLabels[ci]) {
+          svgBody += `<text x="${slotCx.toFixed(1)}" y="${(py1 + 40).toFixed(1)}" text-anchor="middle"
+                            fill="#E2E8F0" font-size="${isVert ? 20 : 22}" font-weight="700">${escHtml(xLabels[ci])}</text>`;
+        }
+      }
+
+    } else if (ctype === 'horizontal_bar' || ctype === 'ranking') {
+      const s0 = series[0] || { values: [] };
+      const vals = s0.values || [];
+      const nRows = Math.max(1, vals.length);
+      const maxVal = spec.y_max != null ? Number(spec.y_max) : Math.max(1, ...vals) * 1.15;
+      const padL = isVert ? 54 : 76;
+      const labelW = isVert ? 230 : 320;
+      const padR = isVert ? 130 : 170;
+      const barX0 = cardX + padL + labelW;
+      const barMaxW = cardX + cardW - padR - barX0;
+      const rowAreaTop = cardY + 56;
+      const rowAreaH = cardH - 110;
+      const rowStep = rowAreaH / nRows;
+      const barH = Math.min(54, rowStep * 0.56);
+
+      for (let i = 0; i < nRows; i++) {
+        const val = Number(vals[i] || 0);
+        const delay = 0.14 + i * 0.16;
+        const pb = easeOutQuart((t - delay) / Math.max(0.75, Math.min(1.4, dur * 0.35)));
+        const cy = rowAreaTop + rowStep * (i + 0.5);
+        const isHp = hp && (hp.index === i || (hp.label && xLabels[i] === hp.label));
+        const col = isHp
+          ? resolveColor(hp.color || TOKENS.amber, TOKENS.amber)
+          : resolveColor((s0.colors && s0.colors[i]) || (i === 0 ? TOKENS.blue : '#38BDF8'), TOKENS.blue);
+        const bw = Math.max(6, (val / maxVal) * barMaxW * pb);
+
+        // Rank badge
+        if (ctype === 'ranking') {
+          svgBody += `
+            <rect x="${cardX + padL - 12}" y="${(cy - 20).toFixed(1)}" width="44" height="40" rx="10"
+                  fill="${isHp ? TOKENS.amber : 'rgba(56,189,248,0.18)'}" />
+            <text x="${cardX + padL + 10}" y="${(cy + 8).toFixed(1)}" text-anchor="middle"
+                  fill="${isHp ? '#0B1020' : '#38BDF8'}" font-size="20" font-weight="900">#${i + 1}</text>
+          `;
+        }
+        const lblX = ctype === 'ranking' ? (cardX + padL + 48) : (cardX + padL);
+        svgBody += `<text x="${lblX}" y="${(cy + 8).toFixed(1)}" fill="${isHp ? '#F8FAFC' : '#CBD5E1'}"
+                          font-size="${isVert ? 22 : 24}" font-weight="${isHp ? 800 : 600}">${escHtml(xLabels[i] || ('Mục ' + (i + 1)))}</text>`;
+        // Track background
+        svgBody += `<rect x="${barX0}" y="${(cy - barH / 2).toFixed(1)}" width="${barMaxW}" height="${barH.toFixed(1)}"
+                          rx="10" fill="rgba(255,255,255,0.06)" />`;
+        // Active bar
+        svgBody += `<rect x="${barX0}" y="${(cy - barH / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${barH.toFixed(1)}"
+                          rx="10" fill="${col}" fill-opacity="${isHp ? 0.96 : 0.84}" />`;
+        const disp = (s0.display_values && s0.display_values[i]) || (fmtNumVi(val * pb) + (s0.unit || unit));
+        svgBody += `<text x="${(barX0 + bw + 18).toFixed(1)}" y="${(cy + 9).toFixed(1)}"
+                          fill="${isHp ? TOKENS.amber : '#F8FAFC'}" font-size="${isVert ? 22 : 25}" font-weight="800">${escHtml(disp)}</text>`;
+      }
+
+    } else if (ctype === 'donut') {
+      const s0 = series[0] || { values: [] };
+      const vals = s0.values || [];
+      const total = vals.reduce((a, b) => a + Math.max(0, Number(b) || 0), 0) || 1;
+      const palette = [TOKENS.blue, TOKENS.amber, TOKENS.green, TOKENS.red, '#A78BFA', '#64748B'];
+      const cx = isVert ? W / 2 : (cardX + cardW * 0.33);
+      const cy = isVert ? (cardY + cardH * 0.34) : (cardY + cardH * 0.5);
+      const R = isVert ? 185 : 210;
+      const strokeW = isVert ? 54 : 62;
+      const circ = 2 * Math.PI * R;
+
+      // Track ring
+      svgBody += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="${strokeW}" />`;
+
+      let accFrac = 0;
+      vals.forEach((rawV, i) => {
+        const frac = Math.max(0, Number(rawV) || 0) / total;
+        const drawnFrac = clamp((pDraw - accFrac) / Math.max(0.001, frac), 0, 1) * frac;
+        const col = resolveColor((s0.colors && s0.colors[i]) || palette[i % palette.length]);
+        if (drawnFrac > 0.001) {
+          const dashLen = drawnFrac * circ;
+          const rotDeg = -90 + accFrac * 360;
+          svgBody += `
+            <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${col}" stroke-width="${strokeW}"
+                    stroke-dasharray="${dashLen.toFixed(2)} ${circ.toFixed(2)}"
+                    transform="rotate(${rotDeg.toFixed(2)} ${cx} ${cy})" />
+          `;
+        }
+        accFrac += frac;
+      });
+
+      // Center metric
+      const centerVal = (hp && hp.value) ? hp.value : (fmtNumVi(total * pDraw) + unit);
+      const centerLbl = (hp && hp.label) ? hp.label : (s0.name || 'TỔNG');
+      svgBody += `
+        <text x="${cx}" y="${cy - 8}" text-anchor="middle" fill="#F8FAFC" font-size="${isVert ? 48 : 54}" font-weight="900">${escHtml(centerVal)}</text>
+        <text x="${cx}" y="${cy + 34}" text-anchor="middle" fill="#94A3B8" font-size="22" font-weight="700">${escHtml(centerLbl)}</text>
+      `;
+
+      // Legend list
+      const legX0 = isVert ? (cardX + 70) : (cardX + cardW * 0.60);
+      const legY0 = isVert ? (cardY + cardH * 0.66) : (cardY + Math.max(90, (cardH - vals.length * 78) / 2));
+      vals.forEach((rawV, i) => {
+        const col = resolveColor((s0.colors && s0.colors[i]) || palette[i % palette.length]);
+        const pct = (Math.max(0, Number(rawV) || 0) / total) * 100;
+        const ly = legY0 + i * (isVert ? 64 : 78);
+        const disp = (s0.display_values && s0.display_values[i]) || `${fmtNumVi(rawV)}${unit} (${fmtNumVi(pct, 1)}%)`;
+        svgBody += `
+          <rect x="${legX0}" y="${ly - 16}" width="22" height="22" rx="6" fill="${col}" />
+          <text x="${legX0 + 36}" y="${ly + 3}" fill="#F8FAFC" font-size="24" font-weight="700">${escHtml(xLabels[i] || ('Phần ' + (i + 1)))}</text>
+          <text x="${legX0 + 36}" y="${ly + 32}" fill="${col}" font-size="21" font-weight="800">${escHtml(disp)}</text>
+        `;
+      });
+    }
+
+    let calloutHtml = '';
+    if (callout && t >= calloutAt) {
+      const sc = lerp(0.86, 1.0, clamp(pCall, 0, 1.1));
+      const op = clamp((t - calloutAt) / 0.25, 0, 1);
+      const posStyle = isVert
+        ? `left:56px;right:56px;bottom:430px;`
+        : `left:${cardX + 124}px;top:${cardY + 34}px;`;
+      calloutHtml = `
+        <div class="callout-pill" style="${posStyle}opacity:${op.toFixed(3)};transform:scale(${sc.toFixed(3)});transform-origin:left top">
+          <span class="callout-dot"></span>
+          <span>${escHtml(callout)}</span>
+        </div>
+      `;
+    }
+
+    root.innerHTML = `
+      <div style="width:100%;height:100%;opacity:${pFadeOut.toFixed(3)}">
+        ${headerHtml(spec.kicker || 'DỮ LIỆU THỰC CHỨNG', spec.title, spec.subtitle, pHead)}
+        <svg class="layer-svg" viewBox="0 0 ${W} ${H}">${svgBody}</svg>
+        ${calloutHtml}
+        ${sourceHtml(spec.source, pHead)}
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 2. DARK VECTOR MAP RENDERER (Offline GeoJSON + Pan/Zoom + Routes + Pins)
+  // =========================================================================
+  function projectMercator(lon, lat) {
+    const x = (lon + 180) / 360;
+    const latRad = clamp(lat, -82, 82) * Math.PI / 180;
+    const y = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2;
+    return [x, y];
+  }
+
+  function renderMap(root, spec, t, dur) {
+    const W = CANVAS_W, H = CANVAS_H;
+    const isVert = H > W;
+    const pHead = easeOutCubic(t / 0.55);
+    const pCam = easeInOutCubic(t / Math.max(0.5, dur));
+    const pRoute = easeOutCubic((t - 0.35) / Math.max(1.0, dur * 0.55));
+    const pFadeOut = t > dur - 0.22 ? clamp((dur - t) / 0.22, 0.25, 1) : 1;
+
+    const cStart = spec.camera_start || { lon: 106, lat: 16, zoom: 2.2 };
+    const cEnd = spec.camera_end || { lon: 106, lat: 16, zoom: 3.3 };
+    const camLon = lerp(cStart.lon, cEnd.lon, pCam);
+    const camLat = lerp(cStart.lat, cEnd.lat, pCam);
+    const camZoom = lerp(cStart.zoom, cEnd.zoom, pCam);
+
+    const baseScale = Math.max(W, H * 1.15) * camZoom;
+    const [cxNorm, cyNorm] = projectMercator(camLon, camLat);
+    const centerX = W * 0.5;
+    const centerY = isVert ? H * 0.52 : H * 0.54;
+
+    function toScreen(lon, lat) {
+      const [nx, ny] = projectMercator(lon, lat);
+      return [
+        centerX + (nx - cxNorm) * baseScale,
+        centerY + (ny - cyNorm) * baseScale
+      ];
+    }
+
+    const hlMap = {};
+    (spec.highlight_regions || []).forEach(r => {
+      if (r && r.id) hlMap[String(r.id).toUpperCase()] = resolveColor(r.color, TOKENS.blue);
+    });
+    const hlAlpha = easeOutCubic((t - 0.15) / 0.9);
+
+    let svg = `
+      <defs>
+        <filter id="mapGlow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="5" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs>
+    `;
+
+    // Graticule (lat/lon grid)
+    for (let lon = -180; lon <= 180; lon += 15) {
+      const [sx] = toScreen(lon, 0);
+      if (sx >= -10 && sx <= W + 10) {
+        svg += `<line x1="${sx.toFixed(1)}" y1="0" x2="${sx.toFixed(1)}" y2="${H}" stroke="rgba(255,255,255,0.05)" stroke-width="1" />`;
+      }
+    }
+    for (let lat = -60; lat <= 75; lat += 15) {
+      const [, sy] = toScreen(0, lat);
+      if (sy >= -10 && sy <= H + 10) {
+        svg += `<line x1="0" y1="${sy.toFixed(1)}" x2="${W}" y2="${sy.toFixed(1)}" stroke="rgba(255,255,255,0.05)" stroke-width="1" />`;
+      }
+    }
+
+    // Draw world polygons
+    const geo = window.__WORLD_GEOJSON__;
+    const features = (geo && geo.features) || [];
+    const basePaths = [];
+    const hlPaths = [];
+
+    for (let fi = 0; fi < features.length; fi++) {
+      const feat = features[fi];
+      const fid = String(feat.id || '').toUpperCase();
+      const geom = feat.geometry;
+      if (!geom) continue;
+      const polys = geom.type === 'Polygon' ? [geom.coordinates]
+                  : (geom.type === 'MultiPolygon' ? geom.coordinates : []);
+      let dStr = '';
+      for (let pi = 0; pi < polys.length; pi++) {
+        const rings = polys[pi];
+        for (let ri = 0; ri < rings.length; ri++) {
+          const ring = rings[ri];
+          if (!ring || ring.length < 3) continue;
+          let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+          const pts = [];
+          for (let k = 0; k < ring.length; k++) {
+            const [sx, sy] = toScreen(ring[k][0], ring[k][1]);
+            if (sx < minX) minX = sx;
+            if (sx > maxX) maxX = sx;
+            if (sy < minY) minY = sy;
+            if (sy > maxY) maxY = sy;
+            pts.push(`${k === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`);
+          }
+          if (maxX < -120 || minX > W + 120 || maxY < -120 || minY > H + 120) continue;
+          dStr += pts.join('') + 'Z ';
+        }
+      }
+      if (!dStr) continue;
+      if (hlMap[fid]) {
+        hlPaths.push({ d: dStr, color: hlMap[fid] });
+      } else {
+        basePaths.push(dStr);
+      }
+    }
+
+    const baseFill = spec.dim_fill || '#1E293B';
+    const baseStroke = spec.dim_stroke || '#2D4063';
+    svg += `<path d="${basePaths.join(' ')}" fill="${baseFill}" stroke="${baseStroke}" stroke-width="1.15" />`;
+    hlPaths.forEach(item => {
+      svg += `<path d="${item.d}" fill="${item.color}" fill-opacity="${(0.24 + 0.42 * hlAlpha).toFixed(2)}"
+                    stroke="${item.color}" stroke-width="2.6" stroke-opacity="${(0.5 + 0.5 * hlAlpha).toFixed(2)}" filter="url(#mapGlow)" />`;
+    });
+
+    // Shared label bounding boxes for collision avoidance between archipelago labels, route badges and pin cards
+    const placedBoxes = [];
+    function boxesOverlap(a, b, pad) {
+      const p = pad || 8;
+      return !(a.x + a.w + p < b.x || b.x + b.w + p < a.x || a.y + a.h + p < b.y || b.y + b.h + p < a.y);
+    }
+    function overlapArea(a, b, pad) {
+      const p = pad || 8;
+      const ox = Math.max(0, Math.min(a.x + a.w + p, b.x + b.w + p) - Math.max(a.x, b.x));
+      const oy = Math.max(0, Math.min(a.y + a.h + p, b.y + b.h + p) - Math.max(a.y, b.y));
+      return ox * oy;
+    }
+    function placeNonOverlapping(candidates) {
+      const inBounds = [];
+      for (let i = 0; i < candidates.length; i++) {
+        const cand = candidates[i];
+        if (cand.x < 24 || cand.x + cand.w > W - 24 || cand.y < 165 || cand.y + cand.h > H - (isVert ? 390 : 95)) {
+          continue;
+        }
+        inBounds.push(cand);
+        if (!placedBoxes.some(b => boxesOverlap(cand, b, 10))) {
+          placedBoxes.push(cand);
+          return cand;
+        }
+      }
+      const pool = inBounds.length ? inBounds : candidates;
+      let best = pool[0];
+      let bestArea = Infinity;
+      pool.forEach(cand => {
+        let area = 0;
+        placedBoxes.forEach(b => { area += overlapArea(cand, b, 10); });
+        if (area < bestArea) {
+          bestArea = area;
+          best = cand;
+        }
+      });
+      placedBoxes.push(best);
+      return best;
+    }
+
+    // Vietnam archipelagos sovereignty markers (Hoàng Sa & Trường Sa — enforced for VN market, optional for foreign/international markets)
+    const _mapTargetMarket = String(spec.target_market || spec.lang || '').toLowerCase().split('-')[0];
+    const _mapStandard = String(spec.map_standard || '').toLowerCase();
+    const _isForeignMarket = ['international', 'target_market', 'global', 'foreign'].includes(_mapStandard) || (!!_mapTargetMarket && _mapTargetMarket !== 'vi');
+    const _showVnIslands = _isForeignMarket ? (spec.show_vn_islands === true) : (spec.show_vn_islands !== false);
+
+    if (_showVnIslands) {
+      const vnCol = hlMap['VNM'] || '#60A5FA';
+      const vnArchipelagos = [
+        {
+          key: 'hoang_sa',
+          name: 'QĐ. Hoàng Sa (VN)',
+          lon: 112.02,
+          lat: 16.65,
+          islands: [[112.02, 16.65], [111.55, 16.52], [112.34, 16.84], [112.70, 16.50], [111.20, 15.78]],
+        },
+        {
+          key: 'truong_sa',
+          name: 'QĐ. Trường Sa (VN)',
+          lon: 114.22,
+          lat: 10.38,
+          islands: [[114.22, 10.38], [111.92, 8.64], [114.36, 11.43], [113.84, 9.55], [115.83, 10.72], [112.89, 8.86]],
+        },
+      ];
+      const islFontSize = camZoom < 2.0 ? 11 : (camZoom < 2.8 ? 13 : 15);
+      vnArchipelagos.forEach(isl => {
+        const [ix, iy] = toScreen(isl.lon, isl.lat);
+        if (ix > 8 && ix < W - 8 && iy > 16 && iy < H - 16) {
+          isl.islands.forEach((pt, idx) => {
+            const [dx, dy] = toScreen(pt[0], pt[1]);
+            const r = idx === 0 ? 4.4 : 2.8;
+            svg += `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="${r}" fill="${vnCol}" stroke="#F8FAFC" stroke-width="${idx === 0 ? 1.4 : 1.0}" />`;
+          });
+          const pillW = Math.round(isl.name.length * (islFontSize * 0.56) + 18);
+          const pillH = islFontSize + 10;
+          const lblCands = isl.key === 'hoang_sa'
+            ? [
+                { x: ix + 10, y: iy - pillH - 4, w: pillW, h: pillH },
+                { x: ix + 10, y: iy - pillH / 2, w: pillW, h: pillH },
+                { x: ix - pillW - 12, y: iy - pillH - 4, w: pillW, h: pillH },
+                { x: ix - pillW / 2, y: iy - pillH - 10, w: pillW, h: pillH },
+              ]
+            : [
+                { x: ix + 10, y: iy + 6, w: pillW, h: pillH },
+                { x: ix + 10, y: iy - pillH / 2, w: pillW, h: pillH },
+                { x: ix - pillW - 12, y: iy + 6, w: pillW, h: pillH },
+                { x: ix - pillW / 2, y: iy + 12, w: pillW, h: pillH },
+              ];
+          const placedIsl = placeNonOverlapping(lblCands);
+          svg += `
+            <rect x="${placedIsl.x.toFixed(1)}" y="${placedIsl.y.toFixed(1)}" width="${placedIsl.w}" height="${placedIsl.h}" rx="5"
+                  fill="rgba(11, 16, 32, 0.80)" stroke="${vnCol}" stroke-width="1.1" stroke-opacity="0.72" />
+            <text x="${(placedIsl.x + 9).toFixed(1)}" y="${(placedIsl.y + placedIsl.h - 7).toFixed(1)}"
+                  fill="#FDE68A" font-size="${islFontSize}" font-weight="700">${isl.name}</text>
+          `;
+        }
+      });
+    }
+
+    // Singapore marker if highlighted
+    if (hlMap['SGP']) {
+      const [sx, sy] = toScreen(103.82, 1.35);
+      svg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="8" fill="${hlMap['SGP']}" stroke="#F8FAFC" stroke-width="2" filter="url(#mapGlow)" />`;
+    }
+
+    // Animated curved routes with moving arrowheads (collect labels to render AFTER pins for clarity)
+    const routeLabelEls = [];
+    (spec.routes || []).forEach((rt, ri) => {
+      const [x1, y1] = toScreen(rt.from[0], rt.from[1]);
+      const [x2, y2] = toScreen(rt.to[0], rt.to[1]);
+      const col = resolveColor(rt.color, TOKENS.blue);
+      const dx = x2 - x1, dy = y2 - y1;
+      const dist = Math.hypot(dx, dy) || 1;
+      const lift = Math.min(180, Math.max(55, dist * 0.28));
+      const mx = (x1 + x2) / 2 - (dy / dist) * lift * 0.35;
+      const my = (y1 + y2) / 2 - lift;
+
+      const prog = easeOutCubic((pRoute - ri * 0.14) / 0.82);
+      if (prog <= 0.02) return;
+
+      const steps = 40;
+      const maxK = Math.max(1, Math.round(steps * prog));
+      const rPts = [];
+      for (let k = 0; k <= maxK; k++) {
+        const u = (k / steps);
+        const px = (1 - u) * (1 - u) * x1 + 2 * (1 - u) * u * mx + u * u * x2;
+        const py = (1 - u) * (1 - u) * y1 + 2 * (1 - u) * u * my + u * u * y2;
+        rPts.push([px, py]);
+      }
+      const dPath = rPts.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+      const dashOffset = -(t * 48);
+      svg += `
+        <path d="${dPath}" fill="none" stroke="${col}" stroke-width="8" stroke-opacity="0.22" stroke-linecap="round" />
+        <path d="${dPath}" fill="none" stroke="${col}" stroke-width="3.8" stroke-linecap="round"
+              ${rt.dashed ? `stroke-dasharray="14 10" stroke-dashoffset="${dashOffset.toFixed(1)}"` : ''} filter="url(#mapGlow)" />
+      `;
+
+      const tip = rPts[rPts.length - 1];
+      const prev = rPts[Math.max(0, rPts.length - 2)];
+      const ang = Math.atan2(tip[1] - prev[1], tip[0] - prev[0]) * 180 / Math.PI;
+      svg += `
+        <g transform="translate(${tip[0].toFixed(1)},${tip[1].toFixed(1)}) rotate(${ang.toFixed(1)})">
+          <polygon points="4,0 -14,-8 -10,0 -14,8" fill="${col}" />
+        </g>
+      `;
+
+      if (rt.label && prog > 0.55) {
+        const lbOp = clamp((prog - 0.55) / 0.35, 0, 1);
+        const lx = 0.25 * x1 + 0.5 * mx + 0.25 * x2;
+        const ly = 0.25 * y1 + 0.5 * my + 0.25 * y2;
+        const bw = Math.max(120, rt.label.length * 11.2 + 28);
+        routeLabelEls.push({ lx, ly, bw, bh: 34, label: rt.label, col, op: lbOp });
+      }
+    });
+
+    // Pins with radar pulse & collision-free dark labels
+    (spec.pins || []).forEach((pin, pi) => {
+      const [px, py] = toScreen(pin.coords[0], pin.coords[1]);
+      const col = resolveColor(pin.color, TOKENS.amber);
+      const appearAt = pin.appear_at != null ? Number(pin.appear_at) : (0.2 + pi * 0.16);
+      const pPop = easeOutBack((t - appearAt) / 0.45);
+      if (pPop <= 0.02) return;
+      const pulse = (t * 1.4 + pi * 0.35) % 1.0;
+
+      svg += `
+        <g transform="translate(${px.toFixed(1)},${py.toFixed(1)})">
+          <circle cx="0" cy="0" r="${(10 + pulse * 26).toFixed(1)}" fill="none" stroke="${col}" stroke-width="2"
+                  stroke-opacity="${((1 - pulse) * 0.72).toFixed(2)}" />
+          <circle cx="0" cy="0" r="${(8.5 * clamp(pPop, 0, 1.15)).toFixed(1)}" fill="${col}" stroke="#0B1020" stroke-width="3" filter="url(#mapGlow)" />
+        </g>
+      `;
+
+      if (pin.label) {
+        const lblW = Math.max(145, Math.max(pin.label.length, (pin.sublabel || '').length) * 11.4 + 34);
+        const boxH = pin.sublabel ? 58 : 38;
+        const candList = [
+          { x: px + 22, y: py - boxH / 2, w: lblW, h: boxH },
+          { x: px - lblW - 22, y: py - boxH / 2, w: lblW, h: boxH },
+          { x: px + 22, y: py - boxH - 18, w: lblW, h: boxH },
+          { x: px - lblW - 22, y: py + 16, w: lblW, h: boxH },
+          { x: px + 22, y: py + 24, w: lblW, h: boxH },
+          { x: px - lblW / 2, y: py - boxH - 22, w: lblW, h: boxH },
+          { x: px + 42, y: py - boxH / 2, w: lblW, h: boxH },
+          { x: px + 36, y: py - boxH - 28, w: lblW, h: boxH },
+          { x: px + 36, y: py + 24, w: lblW, h: boxH },
+        ];
+        const placed = placeNonOverlapping(candList);
+        const cxBox = placed.x + placed.w / 2;
+        const cyBox = placed.y + placed.h / 2;
+        const leaderDist = Math.hypot(cxBox - px, cyBox - py);
+        svg += `
+          <g opacity="${clamp(pPop, 0, 1).toFixed(2)}">
+            ${leaderDist > 50 ? `<line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${(placed.x > px ? placed.x : placed.x + placed.w).toFixed(1)}" y2="${cyBox.toFixed(1)}" stroke="${col}" stroke-width="1.5" stroke-dasharray="4 4" stroke-opacity="0.7" />` : ''}
+            <rect x="${placed.x.toFixed(1)}" y="${placed.y.toFixed(1)}" width="${placed.w.toFixed(1)}" height="${placed.h}" rx="10"
+                  fill="rgba(11,16,32,0.94)" stroke="${col}" stroke-width="1.8" />
+            <text x="${(placed.x + 14).toFixed(1)}" y="${(placed.y + 25).toFixed(1)}" fill="#F8FAFC" font-size="19" font-weight="800">${escHtml(pin.label)}</text>
+            ${pin.sublabel ? `<text x="${(placed.x + 14).toFixed(1)}" y="${(placed.y + 48).toFixed(1)}" fill="${col}" font-size="17" font-weight="700">${escHtml(pin.sublabel)}</text>` : ''}
+          </g>
+        `;
+      }
+    });
+
+    // Place route labels cleanly without overlapping any pin cards
+    routeLabelEls.forEach(rl => {
+      const placed = placeNonOverlapping([
+        { x: rl.lx - rl.bw / 2, y: rl.ly - rl.bh - 12, w: rl.bw, h: rl.bh },
+        { x: rl.lx - rl.bw / 2, y: rl.ly + 14, w: rl.bw, h: rl.bh },
+        { x: rl.lx - rl.bw - 16, y: rl.ly - rl.bh / 2, w: rl.bw, h: rl.bh },
+        { x: rl.lx + 16, y: rl.ly - rl.bh / 2, w: rl.bw, h: rl.bh },
+      ]);
+      svg += `
+        <g opacity="${rl.op.toFixed(2)}">
+          <rect x="${placed.x.toFixed(1)}" y="${placed.y.toFixed(1)}" width="${placed.w.toFixed(1)}" height="${placed.h}" rx="9"
+                fill="rgba(11,16,32,0.94)" stroke="${rl.col}" stroke-width="1.6" />
+          <text x="${(placed.x + placed.w / 2).toFixed(1)}" y="${(placed.y + 23).toFixed(1)}" text-anchor="middle"
+                fill="#F8FAFC" font-size="17" font-weight="700">${escHtml(rl.label)}</text>
+        </g>
+      `;
+    });
+
+    // Optional Map HUD overlays: counter_beats (S01), alert_ring (S09), info_card (S12/S14), ending_typography (S09)
+    let hudHtml = '';
+    if (spec.counter_beats) {
+      const cb = spec.counter_beats;
+      const splitT = Number(cb.split_at != null ? cb.split_at : dur * 0.42);
+      const inPhase2 = cb.start_only ? false : (cb.end_only ? true : (t >= splitT));
+      const pPhase1 = easeOutQuart(t / 0.9);
+      const pPhase2 = inPhase2 ? easeOutCubic((t - (cb.end_only ? 0.0 : splitT)) / 0.75) : 0;
+      const startVal = Number(cb.start_value || 200);
+      const endVal = Number(cb.end_value || 10);
+      const dispNum = inPhase2
+        ? Math.round(lerp(startVal, endVal, pPhase2))
+        : Math.round(lerp(0, startVal, pPhase1));
+      const mainText = inPhase2
+        ? `~${dispNum} ${cb.end_suffix || 'NƯỚC CÓ HÃNG XE NỘI ĐỊA'}`
+        : `${dispNum} ${cb.start_suffix || 'QUỐC GIA'}`;
+      const accentCol = inPhase2 ? '#38BDF8' : '#F8FAFC';
+      const subText = inPhase2 ? (cb.end_sub || '') : (cb.start_sub || '');
+      const tags = inPhase2 && Array.isArray(cb.tags) ? cb.tags : [];
+      const tagBaseT = cb.end_only ? 0.0 : splitT;
+      const tagsHtml = tags.map((tg, ti) => {
+        const pt = easeOutCubic((t - tagBaseT - 0.15 - ti * 0.12) / 0.35);
+        return `<span style="opacity:${pt.toFixed(2)};padding:6px 14px;border-radius:999px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.45);color:#F8FAFC;font-size:17px;font-weight:700">${escHtml(tg)}</span>`;
+      }).join('');
+      hudHtml += `
+        <div style="
+          position:absolute;left:96px;bottom:112px;max-width:960px;z-index:16;
+          background:rgba(13,17,23,0.92);border:1.8px solid ${accentCol};
+          border-left:6px solid ${accentCol};border-radius:16px;padding:20px 28px;
+          box-shadow:0 18px 44px rgba(0,0,0,0.58);
+        ">
+          <div style="font-size:15px;font-weight:800;letter-spacing:0.14em;color:#94A3B8;text-transform:uppercase;margin-bottom:6px">${escHtml(cb.kicker || 'THỰC TẾ TOÀN CẦU')}</div>
+          <div style="font-size:52px;font-weight:900;color:${accentCol};line-height:1.1;font-variant-numeric:tabular-nums">${escHtml(mainText)}</div>
+          ${subText ? `<div style="margin-top:8px;font-size:21px;font-weight:600;color:#CBD5E1">${escHtml(subText)}</div>` : ''}
+          ${tagsHtml ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">${tagsHtml}</div>` : ''}
+        </div>
+      `;
+    }
+    if (spec.alert_ring) {
+      const ar = spec.alert_ring;
+      const rot = (t * 26) % 360;
+      const op = easeOutCubic((t - 0.5) / 0.6);
+      hudHtml += `
+        <div style="
+          position:absolute;right:96px;bottom:112px;width:440px;z-index:16;
+          opacity:${op.toFixed(2)};background:rgba(18,22,31,0.94);
+          border:2px solid #EF4444;border-radius:18px;padding:20px 24px;
+          box-shadow:0 18px 40px rgba(0,0,0,0.6), 0 0 28px rgba(239,68,68,0.22);
+          display:flex;align-items:center;gap:18px;
+        ">
+          <svg width="74" height="74" viewBox="0 0 80 80" style="flex-shrink:0">
+            <circle cx="40" cy="40" r="32" fill="none" stroke="rgba(239,68,68,0.25)" stroke-width="5" />
+            <circle cx="40" cy="40" r="32" fill="none" stroke="#EF4444" stroke-width="5" stroke-dasharray="48 22"
+                    transform="rotate(${rot.toFixed(1)} 40 40)" stroke-linecap="round" />
+            <text x="40" y="47" text-anchor="middle" fill="#EF4444" font-size="26" font-weight="900">!</text>
+          </svg>
+          <div>
+            <div style="font-size:14px;font-weight:800;letter-spacing:0.12em;color:#EF4444;text-transform:uppercase">${escHtml(ar.kicker || 'CẢNH BÁO TÀI CHÍNH')}</div>
+            <div style="margin-top:4px;font-size:21px;font-weight:800;color:#F8FAFC;line-height:1.3">${escHtml(ar.text || '')}</div>
+          </div>
+        </div>
+      `;
+    }
+    if (spec.info_card) {
+      const ic = spec.info_card;
+      const icCol = resolveColor(ic.color || TOKENS.blue, TOKENS.blue);
+      const icAt = Number(ic.appear_at != null ? ic.appear_at : 0.6);
+      const icPop = easeOutBack((t - icAt) / 0.45);
+      if (icPop > 0.02) {
+        hudHtml += `
+          <div style="
+            position:absolute;left:96px;bottom:112px;max-width:740px;z-index:16;
+            opacity:${clamp(icPop, 0, 1).toFixed(2)};transform:scale(${lerp(0.92, 1.0, clamp(icPop, 0, 1)).toFixed(3)});
+            background:rgba(13,17,23,0.94);border:2px solid ${icCol};border-left:6px solid ${icCol};
+            border-radius:16px;padding:18px 26px;box-shadow:0 18px 40px rgba(0,0,0,0.58);
+          ">
+            ${ic.kicker ? `<div style="font-size:14px;font-weight:800;letter-spacing:0.12em;color:${icCol};text-transform:uppercase">${escHtml(ic.kicker)}</div>` : ''}
+            <div style="margin-top:4px;font-size:32px;font-weight:900;color:#F8FAFC;line-height:1.2">${escHtml(ic.title || '')}</div>
+            ${ic.subtitle ? `<div style="margin-top:6px;font-size:19px;font-weight:600;color:#94A3B8">${escHtml(ic.subtitle)}</div>` : ''}
+          </div>
+        `;
+      }
+    }
+    if (spec.ending_typography && t >= Math.max(1.0, dur - Number(spec.ending_typography.hold_sec || 3.4))) {
+      const et = spec.ending_typography;
+      const startEt = Math.max(1.0, dur - Number(et.hold_sec || 3.4));
+      const pEt = easeOutCubic((t - startEt) / 0.45);
+      hudHtml += `
+        <div style="
+          position:absolute;inset:0;z-index:25;
+          background:rgba(13,17,23,${(0.88 * pEt).toFixed(2)});
+          display:flex;flex-direction:column;align-items:center;justify-content:center;
+          padding:120px;text-align:center;opacity:${pEt.toFixed(2)};
+        ">
+          <div style="width:${Math.round(280 * pEt)}px;height:4px;background:#F59E0B;border-radius:2px;margin-bottom:28px"></div>
+          <div style="font-size:54px;font-weight:900;color:#F8FAFC;line-height:1.22;max-width:1360px">
+            ${escHtml(et.text || '')}
+          </div>
+        </div>
+      `;
+    }
+
+    root.innerHTML = `
+      <div style="width:100%;height:100%;opacity:${pFadeOut.toFixed(3)}">
+        <svg class="layer-svg" viewBox="0 0 ${W} ${H}">${svg}</svg>
+        ${headerHtml(spec.kicker !== undefined ? spec.kicker : 'BẢN ĐỒ PHÂN TÍCH', spec.title, spec.subtitle, pHead)}
+        ${hudHtml}
+        ${sourceHtml(spec.source, pHead)}
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 3. FLOW / MECHANISM RENDERER (Default + 10 Specialized Documentary Layouts)
+  // =========================================================================
+  function renderFlowLayout(root, spec, t, dur, layout) {
+    const W = CANVAS_W, H = CANVAS_H;
+    const pHead = easeOutCubic(t / 0.52);
+    const pFadeOut = t > dur - 0.22 ? clamp((dur - t) / 0.22, 0.25, 1) : 1;
+    const areaX = 96, areaW = W - 192, topY = 216, bottomLimit = H - 108;
+    const isMediaGlass = Boolean(spec.bg_image || (SCENE_CFG && SCENE_CFG.transparent));
+    const cardGlassBg = isMediaGlass ? 'rgba(13,17,23,0.78);backdrop-filter:blur(10px)' : 'rgba(18,22,31,0.94)';
+    const cardGlassGrad = isMediaGlass
+      ? (accentRgba) => `linear-gradient(145deg, ${accentRgba}, rgba(13,17,23,0.82));backdrop-filter:blur(10px)`
+      : (accentRgba) => `linear-gradient(145deg, ${accentRgba}, rgba(18,22,31,0.96))`;
+    let bodyHtml = '';
+
+    if (layout === 'cards_reveal') {
+      // Sequential dark-mode cards without cheesy sweep beam
+      const items = spec.cards || [];
+      const n = Math.max(1, items.length);
+      const rowH = Math.min(200, (bottomLimit - topY - 28 * (n - 1)) / n);
+      const dashShift = -(t * 64);
+      items.forEach((it, idx) => {
+        const startT = it.appear_at != null ? Number(it.appear_at) : (idx * Math.min(4.5, dur / n));
+        const p = easeOutQuart((t - startT) / 0.55);
+        if (p <= 0.01) return;
+        const isCurrent = (t >= startT && (idx === n - 1 || t < (items[idx + 1].appear_at != null ? items[idx + 1].appear_at : (idx + 1) * (dur / n))));
+        const activePulse = isCurrent ? 1 : 0.78;
+        const col = resolveColor(it.accent || TOKENS.red, TOKENS.red);
+        const y = topY + idx * (rowH + 26);
+        const ty = (1 - p) * 24;
+        bodyHtml += `
+          <div style="
+            position:absolute;left:${areaX + 20}px;top:${y}px;width:${areaW - 40}px;height:${rowH}px;
+            opacity:${(p * activePulse).toFixed(3)};transform:translateY(${ty.toFixed(1)}px);
+            background:rgba(18,22,31,0.94);border:1.8px solid ${isCurrent ? col : 'rgba(148,163,184,0.28)'};
+            border-left:6px solid ${col};border-radius:18px;padding:22px 34px;overflow:hidden;
+            display:flex;align-items:center;justify-content:space-between;gap:28px;
+            box-shadow:0 16px 36px rgba(0,0,0,0.48);
+          ">
+            <div style="flex:1.1;position:relative">
+              ${it.badge ? `<div style="font-size:14px;font-weight:800;letter-spacing:0.12em;color:${col};text-transform:uppercase;margin-bottom:6px">${escHtml(it.badge)}</div>` : ''}
+              <div style="font-size:34px;font-weight:900;color:#F8FAFC;line-height:1.2">${escHtml(it.left || '')}</div>
+              ${it.left_sub ? `<div style="margin-top:6px;font-size:19px;font-weight:500;color:#94A3B8">${escHtml(it.left_sub)}</div>` : ''}
+            </div>
+            ${it.arrow !== false ? `
+              <svg width="110" height="28" viewBox="0 0 110 28" style="flex-shrink:0">
+                <line x1="4" y1="14" x2="88" y2="14" stroke="${col}" stroke-width="4" stroke-dasharray="10 8" stroke-dashoffset="${dashShift.toFixed(1)}" stroke-linecap="round" />
+                <polygon points="104,14 86,5 90,14 86,23" fill="${col}" />
+              </svg>
+            ` : ''}
+            <div style="flex:1.25;text-align:right;position:relative">
+              <div style="display:inline-block;padding:14px 24px;border-radius:14px;background:${it.right_bg || 'rgba(239,68,68,0.12)'};border:1.5px solid ${col}">
+                <div style="font-size:28px;font-weight:800;color:${it.right_color ? resolveColor(it.right_color, col) : '#F8FAFC'};line-height:1.25">${escHtml(it.right || '')}</div>
+                ${it.right_sub ? `<div style="margin-top:4px;font-size:18px;font-weight:600;color:#94A3B8">${escHtml(it.right_sub)}</div>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      });
+
+    } else if (layout === 'timeline') {
+      // S05: Horizontal timeline moving left -> right
+      const steps = spec.steps || [];
+      const n = Math.max(1, steps.length);
+      const lineY = topY + 230;
+      const x0 = areaX + 90, x1 = areaX + areaW - 90;
+      const pLine = easeOutCubic((t - 0.2) / Math.max(2.0, dur * 0.72));
+      const curX = lerp(x0, x1, pLine);
+      let svgT = `
+        <line x1="${x0}" y1="${lineY}" x2="${x1}" y2="${lineY}" stroke="rgba(148,163,184,0.22)" stroke-width="6" stroke-linecap="round" />
+        <line x1="${x0}" y1="${lineY}" x2="${curX.toFixed(1)}" y2="${lineY}" stroke="#38BDF8" stroke-width="6" stroke-linecap="round" />
+      `;
+      let cardsT = '';
+      const cardW = Math.min(370, (areaW - 36 * (n - 1)) / n);
+      steps.forEach((st, i) => {
+        const cx = x0 + (i / Math.max(1, n - 1)) * (x1 - x0);
+        const appearAt = st.appear_at != null ? Number(st.appear_at) : (0.2 + (i / n) * dur * 0.72);
+        const p = easeOutBack((t - appearAt) / 0.45);
+        const isAlert = Boolean(st.alert);
+        const col = isAlert ? '#EF4444' : resolveColor(st.color || '#38BDF8', '#38BDF8');
+        const pulse = isAlert ? (0.5 + 0.5 * Math.sin(t * 7.0)) : 0;
+        if (p > 0.02) {
+          svgT += `
+            ${isAlert ? `<circle cx="${cx}" cy="${lineY}" r="${(20 + pulse * 16).toFixed(1)}" fill="none" stroke="#EF4444" stroke-width="2.5" stroke-opacity="${(0.8 - pulse * 0.5).toFixed(2)}" />` : ''}
+            <circle cx="${cx}" cy="${lineY}" r="14" fill="${col}" stroke="#0D1117" stroke-width="4" />
+          `;
+          const isTop = i % 2 === 0;
+          const cardY = isTop ? (lineY - 220) : (lineY + 46);
+          const leftX = clamp(cx - cardW / 2, areaX, areaX + areaW - cardW);
+          cardsT += `
+            <div style="
+              position:absolute;left:${leftX.toFixed(1)}px;top:${cardY}px;width:${cardW}px;
+              opacity:${clamp(p, 0, 1).toFixed(2)};transform:scale(${lerp(0.92, 1.0, clamp(p, 0, 1)).toFixed(3)});
+              background:${isAlert ? 'rgba(239,68,68,0.18)' : cardGlassBg};
+              border:2px solid ${col};border-radius:16px;padding:18px 22px;
+              box-shadow:0 16px 34px rgba(0,0,0,0.48);
+            ">
+              <div style="font-size:28px;font-weight:900;color:${col};font-variant-numeric:tabular-nums">${escHtml(st.year || '')}</div>
+              <div style="margin-top:6px;font-size:21px;font-weight:800;color:#F8FAFC;line-height:1.25">${escHtml(st.title || '')}</div>
+              ${st.detail ? `<div style="margin-top:6px;font-size:17px;font-weight:500;color:#94A3B8;line-height:1.3">${escHtml(st.detail)}</div>` : ''}
+            </div>
+          `;
+        }
+      });
+      bodyHtml = `<svg class="layer-svg" viewBox="0 0 ${W} ${H}">${svgT}</svg>${cardsT}`;
+
+    } else if (layout === 'wireframe_car') {
+      // S07: 30,000 parts wireframe car + 5 layers + supporting industry = 0
+      const parts = spec.parts || ['Động cơ', 'Hộp số', 'Khung gầm', 'Hệ thống phanh', 'An toàn va chạm'];
+      const countVal = Math.round(30000 * easeOutQuart(t / 2.2));
+      const cx = W * 0.5, cy = H * 0.54;
+      const scanX = ((t * 140) % 520) - 260;
+      let svgC = `
+        <g transform="translate(${cx},${cy})">
+          <!-- Dashed zero-support-industry boxes around -->
+          ${[[-640,-210],[-640,40],[400,-210],[400,40]].map(([bx,by], bi) => `
+            <rect x="${bx}" y="${by}" width="240" height="110" rx="14" fill="rgba(30,41,59,0.35)" stroke="#475569" stroke-width="2" stroke-dasharray="8 8" />
+            <text x="${bx+120}" y="${by+48}" text-anchor="middle" fill="#64748B" font-size="16" font-weight="800">${escHtml((spec.empty_boxes && spec.empty_boxes[bi]) || 'PHỤ TRỢ NỘI ĐỊA')}</text>
+            <text x="${bx+120}" y="${by+78}" text-anchor="middle" fill="#EF4444" font-size="22" font-weight="900">≈ 0</text>
+          `).join('')}
+          <!-- Stylized wireframe sedan silhouette -->
+          <path d="M-290,55 L-275,-5 L-170,-22 L-85,-98 L105,-98 L205,-18 L285,-4 L300,55 Z"
+                fill="rgba(56,189,248,0.08)" stroke="#38BDF8" stroke-width="3.5" stroke-linejoin="round" />
+          <path d="M-150,-16 L-75,-82 L95,-82 L180,-16 Z"
+                fill="rgba(56,189,248,0.05)" stroke="#38BDF8" stroke-width="2" />
+          <line x1="-220" y1="15" x2="240" y2="15" stroke="rgba(56,189,248,0.45)" stroke-width="1.8" stroke-dasharray="6 6" />
+          <circle cx="-165" cy="65" r="46" fill="#0D1117" stroke="#38BDF8" stroke-width="4" />
+          <circle cx="-165" cy="65" r="22" fill="none" stroke="#94A3B8" stroke-width="2" />
+          <circle cx="170" cy="65" r="46" fill="#0D1117" stroke="#38BDF8" stroke-width="4" />
+          <circle cx="170" cy="65" r="22" fill="none" stroke="#94A3B8" stroke-width="2" />
+          <line x1="${scanX.toFixed(1)}" y1="-115" x2="${scanX.toFixed(1)}" y2="115" stroke="rgba(56,189,248,0.45)" stroke-width="2" />
+        </g>
+      `;
+      const pillCoords = [
+        [cx - 340, cy - 230], [cx - 40, cy - 250], [cx + 210, cy - 210],
+        [cx - 320, cy + 165], [cx + 120, cy + 165],
+      ];
+      let pillsHtml = '';
+      parts.forEach((pt, pi) => {
+        const pp = easeOutBack((t - (0.35 + pi * 0.48)) / 0.42);
+        if (pp <= 0.02) return;
+        const [px, py] = pillCoords[pi % pillCoords.length];
+        pillsHtml += `
+          <div style="
+            position:absolute;left:${px}px;top:${py}px;opacity:${clamp(pp,0,1).toFixed(2)};
+            padding:10px 20px;border-radius:12px;background:${isMediaGlass ? 'rgba(13,17,23,0.82)' : 'rgba(13,17,23,0.92)'};
+            border:1.8px solid #38BDF8;color:#F8FAFC;font-size:21px;font-weight:800;
+            box-shadow:0 10px 24px rgba(0,0,0,0.45);
+          ">${escHtml(pt)}</div>
+        `;
+      });
+      bodyHtml = `
+        <svg class="layer-svg" viewBox="0 0 ${W} ${H}">${svgC}</svg>
+        ${pillsHtml}
+        <div style="position:absolute;left:50%;top:${cy - 28}px;transform:translate(-50%,-50%);text-align:center;pointer-events:none">
+          <div style="font-size:58px;font-weight:900;color:#F8FAFC;text-shadow:0 4px 20px rgba(0,0,0,0.8);font-variant-numeric:tabular-nums">${fmtNumVi(countVal)} CHI TIẾT</div>
+          <div style="font-size:18px;font-weight:700;color:#F59E0B;margin-top:4px">${escHtml(spec.center_sub || 'Công nghiệp phụ trợ nội địa ≈ 0 → Phải tự ôm từ luyện kim đến dập vỏ')}</div>
+        </div>
+      `;
+
+    } else if (layout === 'balance_scale') {
+      // S10 Beat 2: Animated tilting scale comparing online sentiment (0 VND) vs 300-400M life savings
+      const tilt = lerp(0, 14.5, easeInOutCubic((t - 0.35) / Math.min(2.4, dur * 0.55)));
+      const cx = W * 0.5, pivotY = topY + 135;
+      const armLen = 420;
+      const rad = tilt * Math.PI / 180;
+      const lx = cx - Math.cos(rad) * armLen, ly = pivotY - Math.sin(rad) * armLen;
+      const rx = cx + Math.cos(rad) * armLen, ry = pivotY + Math.sin(rad) * armLen;
+      const svgB = `
+        <polygon points="${cx - 48},${bottomLimit - 24} ${cx + 48},${bottomLimit - 24} ${cx},${pivotY + 12}" fill="#1E293B" stroke="#475569" stroke-width="2" />
+        <line x1="${lx.toFixed(1)}" y1="${ly.toFixed(1)}" x2="${rx.toFixed(1)}" y2="${ry.toFixed(1)}" stroke="#94A3B8" stroke-width="8" stroke-linecap="round" />
+        <circle cx="${cx}" cy="${pivotY}" r="16" fill="#F59E0B" stroke="#0D1117" stroke-width="4" />
+        <line x1="${lx.toFixed(1)}" y1="${ly.toFixed(1)}" x2="${lx.toFixed(1)}" y2="${(ly + 88).toFixed(1)}" stroke="#64748B" stroke-width="3" stroke-dasharray="6 6" />
+        <line x1="${rx.toFixed(1)}" y1="${ry.toFixed(1)}" x2="${rx.toFixed(1)}" y2="${(ry + 88).toFixed(1)}" stroke="#F59E0B" stroke-width="3.5" />
+      `;
+      const ticks = spec.right_ticks || ['An toàn cho gia đình', 'Dễ sửa chữa, sẵn phụ tùng', 'Giữ giá khi bán lại'];
+      const ticksHtml = ticks.map((tk, ti) => {
+        const pt = easeOutCubic((t - 1.2 - ti * 0.55) / 0.4);
+        return `<div style="opacity:${pt.toFixed(2)};display:flex;align-items:center;gap:10px;font-size:21px;font-weight:700;color:#22C55E"><span>✓</span><span>${escHtml(tk)}</span></div>`;
+      }).join('');
+      bodyHtml = `
+        <svg class="layer-svg" viewBox="0 0 ${W} ${H}">${svgB}</svg>
+        <div style="
+          position:absolute;left:${(lx - 240).toFixed(1)}px;top:${(ly + 88).toFixed(1)}px;width:480px;
+          background:${isMediaGlass ? 'rgba(15,23,42,0.78);backdrop-filter:blur(8px)' : 'rgba(30,41,59,0.88)'};border:1.8px solid #64748B;border-radius:18px;padding:24px 28px;text-align:center;
+        ">
+          <div style="font-size:15px;font-weight:800;letter-spacing:0.12em;color:#94A3B8">ĐĨA TRÁI (NHẸ)</div>
+          <div style="margin-top:8px;font-size:28px;font-weight:900;color:#CBD5E1">${escHtml(spec.left_title || 'Cảm xúc / Bình luận trên mạng')}</div>
+          <div style="margin-top:8px;font-size:32px;font-weight:900;color:#94A3B8">0 ĐỒNG</div>
+        </div>
+        <div style="
+          position:absolute;left:${(rx - 280).toFixed(1)}px;top:${(ry + 88).toFixed(1)}px;width:560px;
+          background:${cardGlassGrad('rgba(245,158,11,0.18)')};
+          border:2.2px solid #F59E0B;border-radius:18px;padding:24px 28px;
+          box-shadow:0 20px 44px rgba(0,0,0,0.55), 0 0 28px rgba(245,158,11,0.18);
+        ">
+          <div style="font-size:15px;font-weight:800;letter-spacing:0.12em;color:#F59E0B">ĐĨA PHẢI (TÀI SẢN CẢ ĐỜI)</div>
+          <div style="margin-top:8px;font-size:28px;font-weight:900;color:#F8FAFC;line-height:1.25">${escHtml(spec.right_title || '300 – 400 TRIỆU TÍCH CÓP CẢ NỬA ĐỜI NGƯỜI')}</div>
+          <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">${ticksHtml}</div>
+        </div>
+      `;
+
+    } else if (layout === 'waterfall') {
+      // S11: Red warning waterfall steps ending with big red X
+      const steps = spec.steps || [];
+      const n = Math.max(1, steps.length);
+      const stepH = Math.min(110, (bottomLimit - topY - 120) / n);
+      let itemsHtml = '';
+      steps.forEach((st, i) => {
+        const appearAt = st.appear_at != null ? Number(st.appear_at) : (i * Math.min(4.0, dur / (n + 0.5)));
+        const p = easeOutQuart((t - appearAt) / 0.45);
+        if (p <= 0.02) return;
+        const x = areaX + i * 74;
+        const w = areaW - i * 110;
+        const y = topY + i * (stepH + 14);
+        const col = i === n - 1 ? '#EF4444' : (i === 0 ? '#F59E0B' : '#EF4444');
+        itemsHtml += `
+          <div style="
+            position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${stepH - 6}px;
+            opacity:${p.toFixed(2)};transform:translateX(${((1 - p) * -28).toFixed(1)}px);
+            background:${i === n - 1 ? 'rgba(239,68,68,0.22)' : cardGlassBg};
+            border:2px solid ${col};border-left:8px solid ${col};border-radius:14px;
+            padding:12px 26px;display:flex;align-items:center;justify-content:space-between;
+          ">
+            <div style="display:flex;align-items:center;gap:16px">
+              <span style="font-size:22px;font-weight:900;color:${col}">0${i + 1}</span>
+              <span style="font-size:25px;font-weight:800;color:#F8FAFC">${escHtml(st.label || st)}</span>
+            </div>
+            ${st.tag ? `<span style="font-size:19px;font-weight:800;color:${col}">${escHtml(st.tag)}</span>` : ''}
+          </div>
+        `;
+      });
+      const lastAt = steps.length ? (steps[steps.length - 1].appear_at || dur * 0.72) : dur * 0.7;
+      let xBanner = '';
+      if (t >= lastAt) {
+        const px = easeOutBack((t - lastAt) / 0.4);
+        xBanner = `
+          <div style="
+            position:absolute;left:${areaX}px;right:${areaX}px;bottom:108px;
+            opacity:${clamp(px,0,1).toFixed(2)};transform:scale(${lerp(0.92,1.0,clamp(px,0,1)).toFixed(3)});
+            background:rgba(239,68,68,0.22);border:2.5px solid #EF4444;border-radius:16px;
+            padding:16px 28px;display:flex;align-items:center;justify-content:center;gap:18px;
+          ">
+            <span style="font-size:38px;font-weight:900;color:#EF4444">✕</span>
+            <span style="font-size:30px;font-weight:900;color:#F8FAFC">${escHtml(spec.punchline_text || 'CÚ NGÃ ĐAU GẤP NHIỀU LẦN')}</span>
+          </div>
+        `;
+      }
+      bodyHtml = itemsHtml + xBanner;
+
+    } else if (layout === 'flip_card') {
+      // S12 Beat 2: 2022 strategic pivot card flip
+      const pivotT = Math.min(dur * 0.42, 2.0);
+      const pFlip = easeInOutCubic((t - pivotT) / 0.65);
+      const oldCross = clamp((t - pivotT * 0.5) / 0.4, 0, 1);
+      bodyHtml = `
+        <div style="position:absolute;left:${areaX}px;top:${topY + 40}px;width:${areaW}px;height:470px;display:flex;align-items:center;justify-content:space-between;gap:48px">
+          <div style="flex:1;height:100%;background:${isMediaGlass ? 'rgba(15,23,42,0.74);backdrop-filter:blur(8px)' : 'rgba(30,41,59,0.7)'};border:2px solid #64748B;border-radius:22px;padding:38px;display:flex;flex-direction:column;justify-content:center;position:relative;opacity:${lerp(1.0, 0.42, pFlip).toFixed(2)}">
+            <div style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:#94A3B8">TRƯỚC 2022</div>
+            <div style="margin-top:16px;font-size:44px;font-weight:900;color:#CBD5E1;line-height:1.2">${escHtml(spec.old_title || 'Xe xăng (cuộc chơi 100 năm)')}</div>
+            <div style="margin-top:14px;font-size:22px;color:#94A3B8">${escHtml(spec.old_sub || 'Đóng đinh bởi các hãng Nhật, Đức, Mỹ — khe hở gần như bằng 0')}</div>
+            <div style="position:absolute;left:28px;right:28px;top:50%;height:6px;background:#EF4444;border-radius:3px;transform:scaleX(${oldCross.toFixed(3)});transform-origin:left"></div>
+          </div>
+          <div style="flex:0 0 180px;text-align:center">
+            <div style="font-size:52px;font-weight:900;color:#F59E0B">2022</div>
+            <div style="margin-top:10px;font-size:38px;color:#38BDF8">→</div>
+            <div style="margin-top:8px;font-size:16px;font-weight:800;color:#94A3B8">XOAY TRỤC</div>
+          </div>
+          <div style="flex:1;height:100%;background:${cardGlassGrad('rgba(56,189,248,0.20)')};border:2.5px solid #38BDF8;border-radius:22px;padding:38px;display:flex;flex-direction:column;justify-content:center;box-shadow:0 0 40px rgba(56,189,248,${(0.28 * pFlip).toFixed(2)});transform:scale(${lerp(0.94, 1.03, pFlip).toFixed(3)})">
+            <div style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:#38BDF8">TỪ NĂM 2022</div>
+            <div style="margin-top:16px;font-size:46px;font-weight:900;color:#F8FAFC;line-height:1.18">${escHtml(spec.new_title || '100% XE THUẦN ĐIỆN')}</div>
+            <div style="margin-top:14px;font-size:22px;color:#CBD5E1">${escHtml(spec.new_sub || 'Cắt bỏ hoàn toàn xe xăng — bước vào cuộc đua công nghệ mới cho tất cả')}</div>
+          </div>
+        </div>
+      `;
+
+    } else if (layout === 'lock_break') {
+      // S13 Beat 1: 2 green arrows breaking 2 consumer fear locks
+      const rows = spec.rows || [];
+      rows.forEach((rw, ri) => {
+        const at = rw.appear_at != null ? Number(rw.appear_at) : (ri * Math.min(4.2, dur / 2));
+        const pArrow = easeOutQuart((t - at) / 0.65);
+        const y = topY + 30 + ri * 280;
+        const cracked = pArrow > 0.72;
+        bodyHtml += `
+          <div style="position:absolute;left:${areaX}px;top:${y}px;width:${areaW}px;height:230px;display:flex;align-items:center;gap:32px">
+            <div style="flex:1;height:100%;background:${isMediaGlass ? 'rgba(13,17,23,0.74);backdrop-filter:blur(8px)' : 'rgba(239,68,68,0.10)'};border:2px solid ${cracked ? '#475569' : '#EF4444'};border-radius:18px;padding:28px;opacity:${cracked ? 0.5 : 1}">
+              <div style="font-size:15px;font-weight:800;color:#EF4444;letter-spacing:0.12em">NỖI SỢ HỒI 4 ${cracked ? '— ĐÃ PHÁ' : ''}</div>
+              <div style="margin-top:10px;font-size:30px;font-weight:900;color:#F8FAFC;text-decoration:${cracked ? 'line-through' : 'none'}">${escHtml(rw.fear || '')}</div>
+            </div>
+            <div style="flex:0 0 180px;text-align:center;opacity:${pArrow.toFixed(2)}">
+              <div style="font-size:44px;font-weight:900;color:#22C55E;transform:translateX(${((pArrow - 1) * 40).toFixed(1)}px)">━━▶</div>
+            </div>
+            <div style="flex:1.25;height:100%;background:${cardGlassGrad('rgba(34,197,94,0.18)')};border:2.2px solid #22C55E;border-radius:18px;padding:28px;opacity:${pArrow.toFixed(2)}">
+              <div style="font-size:15px;font-weight:800;color:#22C55E;letter-spacing:0.12em">NƯỚC CỜ ĐÁNH THẲNG</div>
+              <div style="margin-top:10px;font-size:32px;font-weight:900;color:#F8FAFC">${escHtml(rw.solution || '')}</div>
+              <div style="margin-top:8px;font-size:20px;color:#CBD5E1">${escHtml(rw.detail || '')}</div>
+            </div>
+          </div>
+        `;
+      });
+
+    } else if (layout === 'chain_5') {
+      // S14 Beat 1: 5 linked red Chinese EV supply-chain blocks + >20 yrs & >1B people badge + brands
+      const links = spec.links || ['Nguyên liệu pin', 'Sản xuất pin', 'Động cơ điện', 'Phần mềm điều khiển', 'Tàu xuất khẩu'];
+      const bw = 290, gap = 46;
+      const startX = areaX + (areaW - (links.length * bw + (links.length - 1) * gap)) / 2;
+      const cy = topY + 185;
+      links.forEach((lk, i) => {
+        const p = easeOutBack((t - i * 0.42) / 0.4);
+        if (p <= 0.02) return;
+        const x = startX + i * (bw + gap);
+        bodyHtml += `
+          <div style="
+            position:absolute;left:${x}px;top:${cy}px;width:${bw}px;height:150px;
+            opacity:${clamp(p,0,1).toFixed(2)};transform:scale(${lerp(0.88,1.0,clamp(p,0,1)).toFixed(3)});
+            background:${cardGlassGrad('rgba(239,68,68,0.20)')};
+            border:2px solid #EF4444;border-radius:18px;padding:20px;
+            display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;
+            box-shadow:0 12px 30px rgba(239,68,68,0.18);
+          ">
+            <div style="font-size:14px;font-weight:800;color:#EF4444;margin-bottom:8px">MẮT XÍCH 0${i + 1}</div>
+            <div style="font-size:24px;font-weight:900;color:#F8FAFC;line-height:1.25">${escHtml(lk)}</div>
+          </div>
+          ${i < links.length - 1 ? `<div style="position:absolute;left:${x + bw + 8}px;top:${cy + 54}px;font-size:28px;font-weight:900;color:#EF4444;opacity:${clamp(p,0,1).toFixed(2)}">→</div>` : ''}
+        `;
+      });
+      const pBadge = easeOutCubic((t - 1.8) / 0.5);
+      bodyHtml += `
+        <div style="position:absolute;left:${areaX}px;right:${areaX}px;top:${topY + 25}px;display:flex;justify-content:center;opacity:${pBadge.toFixed(2)}">
+          <div style="padding:14px 34px;border-radius:999px;background:rgba(239,68,68,0.16);border:2px solid #EF4444;font-size:28px;font-weight:900;color:#F8FAFC">
+            ${escHtml(spec.badge || 'Hơn 20 năm đầu tư & >1 tỷ dân')}
+          </div>
+        </div>
+        <div style="position:absolute;left:${areaX}px;right:${areaX}px;top:${cy + 210}px;display:flex;justify-content:center;gap:28px;opacity:${easeOutCubic((t - 2.6) / 0.5).toFixed(2)}">
+          ${(spec.brands || ['BYD', 'MG', 'Geely', 'Chery']).map(br => `
+            <div style="padding:16px 40px;border-radius:14px;background:${cardGlassBg};border:1.8px solid rgba(239,68,68,0.6);font-size:32px;font-weight:900;color:#F8FAFC;letter-spacing:0.06em">${escHtml(br)}</div>
+          `).join('')}
+        </div>
+      `;
+
+    } else if (layout === 'quote_radial') {
+      // S16: Beat 1 Quote card -> Beat 2 Radial Ecosystem Map (with VinFast -> VinRobotics feedback arrow)
+      const splitT = spec.split_at != null ? Number(spec.split_at) : dur * 0.42;
+      if (t < splitT) {
+        const pQ = easeOutCubic(t / 0.65);
+        bodyHtml = `
+          <div style="position:absolute;left:${areaX}px;right:${areaX}px;top:${topY + 30}px;opacity:${pQ.toFixed(2)}">
+            <div style="background:${cardGlassGrad('rgba(245,158,11,0.16)')};border:2px solid #F59E0B;border-radius:22px;padding:42px 54px;text-align:center">
+              <div style="font-size:16px;font-weight:800;letter-spacing:0.18em;color:#F59E0B">ĐỘNG CƠ SỐ 1</div>
+              <div style="margin-top:14px;font-size:46px;font-weight:900;color:#F8FAFC;line-height:1.22">
+                ${escHtml(spec.quote || 'TÂM HUYẾT ĐỂ ĐỜI — Đầu tư cho đến khi hết tiền')}
+              </div>
+            </div>
+            <div style="display:flex;gap:32px;margin-top:34px">
+              <div style="flex:1;background:${cardGlassBg};border:1.8px solid #64748B;border-radius:18px;padding:28px">
+                <div style="font-size:15px;font-weight:800;color:#94A3B8">BẤT ĐỘNG SẢN</div>
+                <div style="margin-top:8px;font-size:32px;font-weight:900;color:#CBD5E1">Dòng tiền cực lớn</div>
+                <div style="margin-top:8px;font-size:20px;color:#94A3B8">Hiếm khi giúp quốc gia ghi tên về công nghệ toàn cầu</div>
+              </div>
+              <div style="flex:1;background:${isMediaGlass ? 'rgba(13,17,23,0.78);backdrop-filter:blur(10px)' : 'rgba(56,189,248,0.10)'};border:2px solid #38BDF8;border-radius:18px;padding:28px">
+                <div style="font-size:15px;font-weight:800;color:#38BDF8">CÔNG NGHIỆP CÔNG NGHỆ</div>
+                <div style="margin-top:8px;font-size:32px;font-weight:900;color:#F8FAFC">Dấu ấn công nghiệp toàn cầu</div>
+                <div style="margin-top:8px;font-size:20px;color:#CBD5E1">Động lực tạo di sản công nghệ thực thụ cho quốc gia</div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        const lt = t - splitT;
+        const pNet = easeOutCubic(lt / 0.7);
+        const coreX = 240, coreY = 590;
+        const hubX = 870, hubY = 590;
+        const branches = [
+          { label: 'V-Green (Năng lượng)', y: 280, col: '#22C55E' },
+          { label: 'Xanh SM (Giao thông xanh)', y: 460, col: '#22C55E' },
+          { label: 'AI & Vật liệu mới', y: 650, col: '#38BDF8' },
+          { label: 'VinRobotics & VinMotion', y: 840, col: '#F59E0B', feedback: true },
+        ];
+        const legacy = ['Vinhomes', 'Vinschool', 'Vinmec', 'Vinpearl'];
+        let svgR = '';
+        let cardsR = '';
+        legacy.forEach((lg, li) => {
+          const ly = 320 + li * 165;
+          svgR += `<line x1="${coreX + 180}" y1="${ly + 40}" x2="${hubX - 135}" y2="${hubY}" stroke="rgba(148,163,184,0.55)" stroke-width="3" stroke-dasharray="10 8" stroke-dashoffset="${(-(t * 40)).toFixed(1)}" />`;
+          cardsR += `<div style="position:absolute;left:${areaX}px;top:${ly}px;width:300px;height:80px;background:${isMediaGlass ? 'rgba(15,23,42,0.78);backdrop-filter:blur(8px)' : 'rgba(30,41,59,0.92)'};border:1.8px solid #64748B;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:800;color:#E2E8F0">${escHtml(lg)}</div>`;
+        });
+        branches.forEach((br, bi) => {
+          const pb = easeOutCubic((lt - 0.25 - bi * 0.28) / 0.45);
+          if (pb <= 0.02) return;
+          svgR += `<line x1="${hubX + 135}" y1="${hubY}" x2="1270" y2="${br.y + 46}" stroke="${br.col}" stroke-width="4" stroke-dasharray="12 8" stroke-dashoffset="${(-(t * 48)).toFixed(1)}" />`;
+          cardsR += `<div style="position:absolute;left:1270px;top:${br.y}px;width:540px;height:92px;opacity:${pb.toFixed(2)};background:${cardGlassBg};border:2px solid ${br.col};border-radius:16px;padding:0 24px;display:flex;align-items:center;font-size:24px;font-weight:800;color:#F8FAFC">${escHtml(br.label)}</div>`;
+          if (br.feedback && lt > 1.4) {
+            const pf = easeOutCubic((lt - 1.4) / 0.6);
+            svgR += `
+              <path d="M1270,${br.y + 70} Q1060,960 ${hubX + 40},${hubY + 125}" fill="none" stroke="#F59E0B" stroke-width="4.5" stroke-dasharray="12 8" stroke-dashoffset="${(-(t * 56)).toFixed(1)}" stroke-opacity="${pf.toFixed(2)}" />
+              <polygon points="${hubX + 35},${hubY + 122} ${hubX + 56},${hubY + 114} ${hubX + 52},${hubY + 138}" fill="#F59E0B" opacity="${pf.toFixed(2)}" />
+            `;
+            cardsR += `<div style="position:absolute;left:850px;top:910px;opacity:${pf.toFixed(2)};padding:10px 20px;border-radius:10px;background:#0D1117;border:2px solid #F59E0B;color:#F59E0B;font-size:19px;font-weight:800">Đầu ra thật &amp; Bãi thử nghiệm quy mô lớn</div>`;
+          }
+        });
+        bodyHtml = `
+          <div style="opacity:${pNet.toFixed(2)}">
+            <svg class="layer-svg" viewBox="0 0 ${W} ${H}">${svgR}</svg>
+            ${cardsR}
+            <div style="position:absolute;left:${hubX - 135}px;top:${hubY - 125}px;width:270px;height:250px;border-radius:50%;background:radial-gradient(circle, rgba(56,189,248,0.35), rgba(18,22,31,0.98));border:3px solid #38BDF8;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 0 46px rgba(56,189,248,0.35)">
+              <div style="font-size:14px;font-weight:800;color:#38BDF8;letter-spacing:0.14em">TRỤC TRUNG TÂM</div>
+              <div style="font-size:40px;font-weight:900;color:#F8FAFC;margin-top:4px">VINFAST</div>
+            </div>
+          </div>
+        `;
+      }
+
+    } else if (layout === 'finale_closing') {
+      // S17: Beat 1 (200->10 + Vinaxuki vs VinFast) -> Beat 2 (3 criteria) -> Beat 3 (last 10s End-screen 2 debate questions)
+      const beat2At = spec.beat2_at != null ? Number(spec.beat2_at) : dur * 0.38;
+      const endAt = Math.max(beat2At + 4.0, dur - 10.5);
+      if (t < beat2At) {
+        const p = easeOutCubic(t / 0.7);
+        bodyHtml = `
+          <div style="position:absolute;left:${areaX}px;right:${areaX}px;top:${topY + 10}px;opacity:${p.toFixed(2)}">
+            <div style="text-align:center;padding:24px;border-radius:18px;background:${isMediaGlass ? 'rgba(13,17,23,0.76);backdrop-filter:blur(10px)' : 'rgba(56,189,248,0.10)'};border:2px solid #38BDF8">
+              <div style="font-size:48px;font-weight:900;color:#F8FAFC;font-variant-numeric:tabular-nums">200 QUỐC GIA → <span style="color:#38BDF8">~10 HÃNG XE SỐNG</span></div>
+            </div>
+            <div style="display:flex;gap:32px;margin-top:34px">
+              <div style="flex:1;background:${isMediaGlass ? 'rgba(13,17,23,0.78);backdrop-filter:blur(10px)' : 'rgba(245,158,11,0.10)'};border:2px solid #F59E0B;border-radius:20px;padding:34px">
+                <div style="font-size:16px;font-weight:800;color:#F59E0B;letter-spacing:0.12em">CHẶNG 1</div>
+                <div style="margin-top:10px;font-size:38px;font-weight:900;color:#F8FAFC">VINAXUKI</div>
+                <div style="margin-top:14px;font-size:24px;color:#E2E8F0;line-height:1.4">Trân trọng tấm lòng &amp; sự quả cảm — nhưng dừng lại đúng lúc là bài học nội lực tỉnh táo.</div>
+              </div>
+              <div style="flex:1;background:${isMediaGlass ? 'rgba(13,17,23,0.78);backdrop-filter:blur(10px)' : 'rgba(56,189,248,0.10)'};border:2px solid #38BDF8;border-radius:20px;padding:34px">
+                <div style="font-size:16px;font-weight:800;color:#38BDF8;letter-spacing:0.12em">CHẶNG 2</div>
+                <div style="margin-top:10px;font-size:38px;font-weight:900;color:#F8FAFC">VINFAST</div>
+                <div style="margin-top:14px;font-size:24px;color:#E2E8F0;line-height:1.4">Đầu tư bài bản, có chiều sâu hệ sinh thái — nhưng thử thách phía trước vẫn còn rất lớn.</div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (t < endAt) {
+        const lt = t - beat2At;
+        const cards = [
+          { num: '01', title: 'Tiền dự phòng gồng khó', desc: 'Đủ sức chịu lỗ khi thị trường gặp sóng gió lãi suất & cạnh tranh', col: '#F59E0B' },
+          { num: '02', title: 'Độ rộng thị trường', desc: 'Sản lượng đủ lớn để chia nhỏ chi phí khuôn mẫu & R&D', col: '#38BDF8' },
+          { num: '03', title: 'Hệ sinh thái chống lưng', desc: 'Chuỗi cung ứng, hạ tầng & đầu ra thực tế hỗ trợ lẫn nhau', col: '#22C55E' },
+        ];
+        bodyHtml = `<div style="position:absolute;left:${areaX}px;right:${areaX}px;top:${topY + 40}px;display:flex;gap:28px">` +
+          cards.map((c, ci) => {
+            const pc = easeOutBack((lt - ci * 1.1) / 0.45);
+            return `
+              <div style="flex:1;height:460px;opacity:${clamp(pc,0,1).toFixed(2)};transform:translateY(${((1-clamp(pc,0,1))*26).toFixed(1)}px);background:${cardGlassBg};border:2px solid ${c.col};border-top:6px solid ${c.col};border-radius:20px;padding:34px;display:flex;flex-direction:column;justify-content:center">
+                <div style="font-size:44px;font-weight:900;color:${c.col};font-variant-numeric:tabular-nums">${c.num}</div>
+                <div style="margin-top:18px;font-size:30px;font-weight:900;color:#F8FAFC;line-height:1.25">${escHtml(c.title)}</div>
+                <div style="margin-top:14px;font-size:21px;color:#94A3B8;line-height:1.45">${escHtml(c.desc)}</div>
+              </div>
+            `;
+          }).join('') + `</div>`;
+      } else {
+        const lt = t - endAt;
+        const pE = easeOutCubic(lt / 0.7);
+        bodyHtml = `
+          <div style="position:absolute;left:${areaX}px;right:${areaX}px;top:${topY + 24}px;opacity:${pE.toFixed(2)}">
+            <div style="text-align:center;font-size:20px;font-weight:800;letter-spacing:0.18em;color:#F59E0B;margin-bottom:26px">GÓC NHÌN CỦA BẠN THẾ NÀO?</div>
+            <div style="display:flex;gap:34px">
+              <div style="flex:1;height:410px;background:${isMediaGlass ? 'rgba(13,17,23,0.78);backdrop-filter:blur(10px)' : 'rgba(56,189,248,0.10)'};border:2px solid #38BDF8;border-radius:22px;padding:38px;display:flex;flex-direction:column;justify-content:center">
+                <div style="font-size:18px;font-weight:800;color:#38BDF8">CÂU HỎI 01</div>
+                <div style="margin-top:16px;font-size:30px;font-weight:800;color:#F8FAFC;line-height:1.35">Trước làn sóng xe điện Trung Quốc xây nhà máy ngay tại Việt Nam, bạn đánh giá cơ hội trụ vững 5–10 năm tới của VinFast là bao nhiêu %?</div>
+              </div>
+              <div style="flex:1;height:410px;background:${isMediaGlass ? 'rgba(13,17,23,0.78);backdrop-filter:blur(10px)' : 'rgba(245,158,11,0.10)'};border:2px solid #F59E0B;border-radius:22px;padding:38px;display:flex;flex-direction:column;justify-content:center">
+                <div style="font-size:18px;font-weight:800;color:#F59E0B">CÂU HỎI 02</div>
+                <div style="margin-top:16px;font-size:30px;font-weight:800;color:#F8FAFC;line-height:1.35">Gạt bỏ cảm tính sang một bên, yếu tố thực tế nào sẽ quyết định việc bạn có chọn mua một chiếc xe thương hiệu Việt?</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    } else if (layout === 'kinetic_statement') {
+      // Documentary full-frame kinetic typography + frosted glass cards + optional real photo branch banners
+      const col = resolveColor(spec.accent || TOKENS.blue, TOKENS.blue);
+      const pMain = easeOutCubic(t / 0.55);
+      const splitT = spec.split_at != null ? Number(spec.split_at) : Math.min(dur * 0.42, 3.0);
+      const pSub = easeOutCubic((t - splitT) / 0.55);
+      const barW = Math.round(280 * easeOutQuart(t / 0.65));
+      const uBr = clamp(t / Math.max(0.5, dur), 0, 1);
+      const branches = Array.isArray(spec.branches) ? spec.branches : [];
+      const branchHtml = branches.length ? `
+        <div style="display:flex;gap:28px;margin-top:30px;width:100%;max-width:1540px;opacity:${pSub.toFixed(2)};transform:translateY(${((1-pSub)*18).toFixed(1)}px)">
+          ${branches.map((br, bi) => {
+            const bCol = resolveColor(br.color || TOKENS.blue, TOKENS.blue);
+            const hasBrImg = Boolean(br && br.image);
+            const kbScale = lerp(1.04, 1.12, uBr).toFixed(4);
+            return `
+              <div style="flex:1;background:rgba(13,17,23,0.82);backdrop-filter:blur(10px);border:1.8px solid ${bCol};border-top:5px solid ${bCol};border-radius:18px;overflow:hidden;text-align:left;box-shadow:0 18px 40px rgba(0,0,0,0.52)">
+                ${hasBrImg ? `
+                  <div style="position:relative;height:165px;overflow:hidden;border-bottom:2px solid ${bCol}">
+                    <img src="${escHtml(br.image)}" alt="" style="width:100%;height:100%;object-fit:cover;transform:scale(${kbScale}) translateX(${(bi === 0 ? lerp(-1.5,1.5,uBr) : lerp(1.5,-1.5,uBr)).toFixed(2)}%);filter:saturate(0.92) contrast(1.06)" />
+                    <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(13,17,23,0.12) 0%, rgba(13,17,23,0.72) 100%)"></div>
+                    ${br.tag ? `<div style="position:absolute;left:18px;bottom:12px;padding:4px 12px;border-radius:8px;background:rgba(13,17,23,0.86);border:1.5px solid ${bCol};font-size:14px;font-weight:800;letter-spacing:0.12em;color:${bCol};text-transform:uppercase">${escHtml(br.tag)}</div>` : ''}
+                  </div>
+                ` : ''}
+                <div style="padding:20px 26px">
+                  ${!hasBrImg && br.tag ? `<div style="font-size:15px;font-weight:800;letter-spacing:0.12em;color:${bCol};text-transform:uppercase;margin-bottom:6px">${escHtml(br.tag)}</div>` : ''}
+                  <div style="font-size:27px;font-weight:900;color:#F8FAFC;line-height:1.25">${escHtml(br.label || '')}</div>
+                  ${br.sub ? `<div style="margin-top:8px;font-size:19px;color:#CBD5E1;line-height:1.35">${escHtml(br.sub)}</div>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : '';
+      bodyHtml = `
+        <div style="position:absolute;left:96px;right:96px;top:225px;bottom:132px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center">
+          <div style="width:${barW}px;height:4px;border-radius:2px;background:linear-gradient(90deg,${col},#F59E0B);margin-bottom:22px"></div>
+          <div style="opacity:${pMain.toFixed(2)};transform:translateY(${((1-pMain)*20).toFixed(1)}px);font-size:${branches.length ? 46 : 54}px;font-weight:900;color:#F8FAFC;line-height:1.2;max-width:1360px;text-shadow:0 6px 28px rgba(0,0,0,0.88)">
+            ${escHtml(spec.statement || '')}
+          </div>
+          ${spec.follow_up ? `
+            <div style="margin-top:24px;opacity:${pSub.toFixed(2)};transform:translateY(${((1-pSub)*16).toFixed(1)}px);padding:18px 34px;border-radius:16px;background:rgba(13,17,23,0.74);backdrop-filter:blur(10px);border:1.8px solid ${col};font-size:29px;font-weight:800;color:#F8FAFC;max-width:1220px;line-height:1.35;box-shadow:0 16px 36px rgba(0,0,0,0.52)">
+              ${escHtml(spec.follow_up)}
+            </div>
+          ` : ''}
+          ${branchHtml}
+        </div>
+      `;
+
+    } else if (layout === 'spotlight_dossier') {
+      // 2-column Documentary Split with real photo showcase when panel_image or bg_image is provided
+      const col = resolveColor(spec.accent || TOKENS.amber, TOKENS.amber);
+      const pCard = easeOutCubic(t / 0.50);
+      const stampAt = spec.stamp_at != null ? Number(spec.stamp_at) : Math.min(dur * 0.42, 2.2);
+      const pStamp = easeOutBack((t - stampAt) / 0.42);
+      const facts = Array.isArray(spec.facts) ? spec.facts : [];
+      const showcaseImg = spec.panel_image || spec.bg_image || '';
+      const uKb = clamp(t / Math.max(0.5, dur), 0, 1);
+
+      if (showcaseImg) {
+        const factsHtml = facts.map((fc, fi) => {
+          const pf = easeOutCubic((t - (0.35 + fi * 0.65)) / 0.42);
+          return `
+            <div style="opacity:${pf.toFixed(2)};transform:translateY(${((1-pf)*12).toFixed(1)}px);background:rgba(13,17,23,0.74);border:1.5px solid rgba(148,163,184,0.24);border-radius:14px;padding:16px 20px">
+              <div style="font-size:14px;font-weight:800;letter-spacing:0.12em;color:${col};text-transform:uppercase">${escHtml(fc.k || '')}</div>
+              <div style="margin-top:5px;font-size:21px;font-weight:700;color:#F8FAFC;line-height:1.3">${escHtml(fc.v || '')}</div>
+            </div>
+          `;
+        }).join('');
+        bodyHtml = `
+          <div style="position:absolute;left:96px;right:96px;top:228px;bottom:128px;display:flex;gap:34px;align-items:stretch">
+            <div style="
+              flex:1.06;opacity:${pCard.toFixed(2)};transform:translateY(${((1-pCard)*18).toFixed(1)}px);
+              background:rgba(13,17,23,0.78);backdrop-filter:blur(10px);
+              border:1.8px solid ${col};border-left:7px solid ${col};border-radius:20px;padding:30px 34px;
+              display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 20px 46px rgba(0,0,0,0.55);
+            ">
+              <div>
+                ${spec.tag ? `<div style="font-size:15px;font-weight:800;letter-spacing:0.15em;color:${col};text-transform:uppercase">${escHtml(spec.tag)}</div>` : ''}
+                <div style="margin-top:8px;font-size:38px;font-weight:900;color:#F8FAFC;line-height:1.18">${escHtml(spec.subject || '')}</div>
+                ${spec.metric ? `<div style="margin-top:12px;font-size:28px;font-weight:900;color:${col};font-variant-numeric:tabular-nums">${escHtml(spec.metric)}</div>` : ''}
+                ${spec.detail ? `<div style="margin-top:10px;font-size:21px;font-weight:500;color:#CBD5E1;line-height:1.38">${escHtml(spec.detail)}</div>` : ''}
+              </div>
+              ${factsHtml ? `<div style="display:flex;flex-direction:column;gap:14px;margin-top:18px">${factsHtml}</div>` : ''}
+            </div>
+            <div style="
+              flex:0.94;position:relative;opacity:${pCard.toFixed(2)};transform:translateY(${((1-pCard)*18).toFixed(1)}px);
+              border-radius:20px;overflow:hidden;border:2px solid rgba(248,250,252,0.22);
+              box-shadow:0 20px 50px rgba(0,0,0,0.62);background:#0D1117;
+            ">
+              <img src="${escHtml(showcaseImg)}" alt="" style="width:100%;height:100%;object-fit:cover;transform:scale(${lerp(1.04, 1.12, uKb).toFixed(4)});filter:saturate(0.98) contrast(1.06)" />
+              <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(13,17,23,0.10) 0%, rgba(13,17,23,0.06) 55%, rgba(13,17,23,0.88) 100%)"></div>
+              ${spec.stamp && pStamp > 0.02 ? `
+                <div style="
+                  position:absolute;top:22px;right:22px;
+                  opacity:${clamp(pStamp,0,1).toFixed(2)};transform:scale(${lerp(1.20,1.0,clamp(pStamp,0,1)).toFixed(3)}) rotate(-4deg);
+                  padding:12px 22px;border-radius:12px;border:2.5px solid ${resolveColor(spec.stamp_color || TOKENS.red, TOKENS.red)};
+                  background:rgba(13,17,23,0.88);color:${resolveColor(spec.stamp_color || TOKENS.red, TOKENS.red)};
+                  font-size:22px;font-weight:900;letter-spacing:0.06em;text-transform:uppercase;box-shadow:0 10px 24px rgba(0,0,0,0.5);
+                ">${escHtml(spec.stamp)}</div>
+              ` : ''}
+              <div style="position:absolute;left:24px;right:24px;bottom:20px">
+                <div style="font-size:14px;font-weight:800;letter-spacing:0.14em;color:${col};text-transform:uppercase">TƯ LIỆU THỰC TẾ</div>
+                <div style="margin-top:4px;font-size:21px;font-weight:700;color:#F8FAFC;line-height:1.28">${escHtml(spec.photo_caption || spec.tag || '')}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        const factsHtml = facts.map((fc, fi) => {
+          const pf = easeOutCubic((t - (0.35 + fi * 0.65)) / 0.42);
+          return `
+            <div style="flex:1;opacity:${pf.toFixed(2)};transform:translateY(${((1-pf)*14).toFixed(1)}px);background:rgba(13,17,23,0.78);border:1.5px solid rgba(148,163,184,0.22);border-radius:14px;padding:18px 22px">
+              <div style="font-size:14px;font-weight:800;letter-spacing:0.12em;color:${col};text-transform:uppercase">${escHtml(fc.k || '')}</div>
+              <div style="margin-top:6px;font-size:24px;font-weight:800;color:#F8FAFC;line-height:1.25">${escHtml(fc.v || '')}</div>
+            </div>
+          `;
+        }).join('');
+        bodyHtml = `
+          <div style="
+            position:absolute;left:128px;right:128px;top:236px;bottom:146px;
+            opacity:${pCard.toFixed(2)};transform:translateY(${((1-pCard)*18).toFixed(1)}px);
+            background:linear-gradient(145deg, rgba(18,22,31,0.96), rgba(13,17,23,0.96));
+            border:2px solid ${col};border-left:8px solid ${col};border-radius:22px;padding:42px 52px;
+            display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 22px 48px rgba(0,0,0,0.55);
+          ">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:28px">
+              <div style="flex:1">
+                ${spec.tag ? `<div style="font-size:16px;font-weight:800;letter-spacing:0.16em;color:${col};text-transform:uppercase">${escHtml(spec.tag)}</div>` : ''}
+                <div style="margin-top:10px;font-size:50px;font-weight:900;color:#F8FAFC;line-height:1.15">${escHtml(spec.subject || '')}</div>
+                ${spec.metric ? `<div style="margin-top:14px;font-size:34px;font-weight:900;color:${col};font-variant-numeric:tabular-nums">${escHtml(spec.metric)}</div>` : ''}
+                ${spec.detail ? `<div style="margin-top:12px;font-size:24px;font-weight:500;color:#CBD5E1;line-height:1.4;max-width:960px">${escHtml(spec.detail)}</div>` : ''}
+              </div>
+              ${spec.stamp && pStamp > 0.02 ? `
+                <div style="
+                  flex-shrink:0;opacity:${clamp(pStamp,0,1).toFixed(2)};transform:scale(${lerp(1.22,1.0,clamp(pStamp,0,1)).toFixed(3)}) rotate(-4deg);
+                  padding:18px 28px;border-radius:14px;border:3px solid ${resolveColor(spec.stamp_color || TOKENS.red, TOKENS.red)};
+                  background:rgba(239,68,68,0.16);color:${resolveColor(spec.stamp_color || TOKENS.red, TOKENS.red)};
+                  font-size:26px;font-weight:900;letter-spacing:0.06em;text-transform:uppercase;text-align:center;max-width:390px;
+                ">${escHtml(spec.stamp)}</div>
+              ` : ''}
+            </div>
+            ${factsHtml ? `<div style="display:flex;gap:22px;margin-top:24px">${factsHtml}</div>` : ''}
+          </div>
+        `;
+      }
+
+    } else if (layout === 'versus_cards') {
+      // Side-by-side 2-column contrast with VS divider + crisp real photo hero header on each side
+      const left = spec.left || {};
+      const right = spec.right || {};
+      const lCol = resolveColor(left.color || TOKENS.amber, TOKENS.amber);
+      const rCol = resolveColor(right.color || TOKENS.red, TOKENS.red);
+      const pL = easeOutQuart((t - 0.15) / 0.5);
+      const pR = easeOutQuart((t - Math.min(dur * 0.35, 1.4)) / 0.5);
+      const pVs = easeOutBack((t - 0.5) / 0.4);
+      const uKb = clamp(t / Math.max(0.5, dur), 0, 1);
+      const renderSide = (side, col, p, isRight) => {
+        const hasImg = Boolean(side.image);
+        return `
+          <div style="
+            flex:1;opacity:${p.toFixed(2)};transform:translateY(${((1-p)*22).toFixed(1)}px);
+            background:rgba(13,17,23,0.84);backdrop-filter:blur(10px);
+            border:2px solid ${col};border-top:6px solid ${col};border-radius:20px;overflow:hidden;
+            display:flex;flex-direction:column;justify-content:${hasImg ? 'flex-start' : 'center'};
+            box-shadow:0 20px 46px rgba(0,0,0,0.58);
+          ">
+            ${hasImg ? `
+              <div style="position:relative;height:255px;flex-shrink:0;overflow:hidden;border-bottom:3px solid ${col}">
+                <img src="${escHtml(side.image)}" alt="" style="width:100%;height:100%;object-fit:cover;transform:scale(${lerp(1.04, 1.13, uKb).toFixed(4)}) translateX(${(isRight ? lerp(1.5,-1.5,uKb) : lerp(-1.5,1.5,uKb)).toFixed(2)}%);filter:saturate(0.95) contrast(1.06)" />
+                <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(13,17,23,0.18) 0%, rgba(13,17,23,0.08) 50%, rgba(13,17,23,0.82) 100%)"></div>
+                ${side.badge ? `<div style="position:absolute;left:22px;top:18px;padding:7px 14px;border-radius:9px;background:rgba(13,17,23,0.88);border:1.6px solid ${col};font-size:14px;font-weight:800;letter-spacing:0.13em;color:${col};text-transform:uppercase">${escHtml(side.badge)}</div>` : ''}
+              </div>
+            ` : ''}
+            <div style="padding:${hasImg ? '28px 34px' : '36px 40px'};display:flex;flex-direction:column;justify-content:center;gap:12px;flex:1">
+              ${!hasImg && side.badge ? `<div style="font-size:15px;font-weight:800;letter-spacing:0.14em;color:${col};text-transform:uppercase">${escHtml(side.badge)}</div>` : ''}
+              <div style="font-size:${hasImg ? 33 : 38}px;font-weight:900;color:#F8FAFC;line-height:1.2">${escHtml(side.title || '')}</div>
+              ${side.desc ? `<div style="font-size:${hasImg ? 21 : 23}px;color:#CBD5E1;line-height:1.42">${escHtml(side.desc)}</div>` : ''}
+              ${(side.points || []).map(pt => `<div style="display:flex;gap:10px;font-size:20px;color:#E2E8F0;line-height:1.35"><span style="color:${col};font-weight:900">▪</span><span>${escHtml(pt)}</span></div>`).join('')}
+            </div>
+          </div>
+        `;
+      };
+      bodyHtml = `
+        <div style="position:absolute;left:96px;right:96px;top:228px;bottom:128px;display:flex;align-items:stretch;gap:28px">
+          ${renderSide(left, lCol, pL, false)}
+          <div style="display:flex;align-items:center;justify-content:center;flex:0 0 68px;opacity:${clamp(pVs,0,1).toFixed(2)}">
+            <div style="width:66px;height:66px;border-radius:50%;background:rgba(13,17,23,0.92);border:2.5px solid #38BDF8;display:flex;align-items:center;justify-content:center;font-size:23px;font-weight:900;color:#38BDF8;box-shadow:0 8px 24px rgba(0,0,0,0.6)">VS</div>
+          </div>
+          ${renderSide(right, rCol, pR, true)}
+        </div>
+      `;
+
+    } else if (layout === 'question_focus') {
+      // Minimalist analytical question screen with frosted glass + real documentary photo panel
+      const col = resolveColor(spec.accent || TOKENS.amber, TOKENS.amber);
+      const pQ = easeOutCubic(t / 0.55);
+      const opts = Array.isArray(spec.options) ? spec.options : [];
+      const panelImg = spec.panel_image || spec.bg_image || '';
+      const uKb = clamp(t / Math.max(0.5, dur), 0, 1);
+
+      if (panelImg) {
+        const optsHtml = opts.map((op, oi) => {
+          const po = easeOutCubic((t - (0.8 + oi * 0.9)) / 0.45);
+          const oCol = resolveColor(op.color || TOKENS.blue, TOKENS.blue);
+          return `
+            <div style="flex:1;opacity:${po.toFixed(2)};transform:translateY(${((1-po)*14).toFixed(1)}px);background:rgba(13,17,23,0.80);backdrop-filter:blur(10px);border:1.8px solid ${oCol};border-radius:16px;padding:20px 24px">
+              <div style="font-size:14px;font-weight:800;letter-spacing:0.12em;color:${oCol};text-transform:uppercase">${escHtml(op.tag || `GIẢ THUYẾT 0${oi+1}`)}</div>
+              <div style="margin-top:8px;font-size:22px;font-weight:800;color:#F8FAFC;line-height:1.3">${escHtml(op.text || '')}</div>
+            </div>
+          `;
+        }).join('');
+        bodyHtml = `
+          <div style="position:absolute;left:96px;right:96px;top:228px;bottom:128px;display:flex;gap:32px;align-items:stretch">
+            <div style="flex:1.18;display:flex;flex-direction:column;justify-content:space-between;gap:20px">
+              <div style="flex:1.1;position:relative;background:rgba(13,17,23,0.78);backdrop-filter:blur(10px);border:2px solid ${col};border-radius:20px;padding:30px 36px;opacity:${pQ.toFixed(2)};display:flex;flex-direction:column;justify-content:center;box-shadow:0 20px 44px rgba(0,0,0,0.52)">
+                <div style="position:absolute;right:28px;top:8px;font-size:118px;font-weight:900;color:rgba(245,158,11,0.14);line-height:1;pointer-events:none">?</div>
+                <div style="font-size:15px;font-weight:800;letter-spacing:0.15em;color:${col};text-transform:uppercase">${escHtml(spec.tag || 'CÂU HỎI CỐT LÕI')}</div>
+                <div style="margin-top:10px;font-size:33px;font-weight:900;color:#F8FAFC;line-height:1.25">${escHtml(spec.question || '')}</div>
+              </div>
+              ${optsHtml ? `<div style="display:flex;gap:20px">${optsHtml}</div>` : ''}
+            </div>
+            <div style="flex:0.82;position:relative;opacity:${pQ.toFixed(2)};border-radius:20px;overflow:hidden;border:2px solid ${col};box-shadow:0 22px 50px rgba(0,0,0,0.60);background:#0D1117">
+              <img src="${escHtml(panelImg)}" alt="" style="width:100%;height:100%;object-fit:cover;transform:scale(${lerp(1.04, 1.12, uKb).toFixed(4)});filter:saturate(0.95) contrast(1.06)" />
+              <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(13,17,23,0.10) 0%, rgba(13,17,23,0.08) 55%, rgba(13,17,23,0.88) 100%)"></div>
+              <div style="position:absolute;left:24px;right:24px;bottom:20px">
+                <div style="font-size:14px;font-weight:800;letter-spacing:0.14em;color:${col};text-transform:uppercase">BỐI CẢNH THỰC TẾ</div>
+                <div style="margin-top:4px;font-size:21px;font-weight:700;color:#F8FAFC;line-height:1.28">${escHtml(spec.photo_caption || spec.title || '')}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        const optsHtml = opts.map((op, oi) => {
+          const po = easeOutCubic((t - (0.8 + oi * 0.9)) / 0.45);
+          const oCol = resolveColor(op.color || TOKENS.blue, TOKENS.blue);
+          return `
+            <div style="flex:1;opacity:${po.toFixed(2)};transform:translateY(${((1-po)*16).toFixed(1)}px);background:rgba(18,22,31,0.94);border:1.8px solid ${oCol};border-radius:16px;padding:24px 28px">
+              <div style="font-size:15px;font-weight:800;letter-spacing:0.12em;color:${oCol};text-transform:uppercase">${escHtml(op.tag || `GIẢ THUYẾT 0${oi+1}`)}</div>
+              <div style="margin-top:8px;font-size:26px;font-weight:800;color:#F8FAFC;line-height:1.3">${escHtml(op.text || '')}</div>
+            </div>
+          `;
+        }).join('');
+        bodyHtml = `
+          <div style="position:absolute;left:128px;right:128px;top:240px;bottom:146px;display:flex;flex-direction:column;justify-content:center">
+            <div style="position:relative;background:rgba(18,22,31,0.94);border:2px solid ${col};border-radius:22px;padding:40px 48px;opacity:${pQ.toFixed(2)}">
+              <div style="position:absolute;right:42px;top:12px;font-size:140px;font-weight:900;color:rgba(245,158,11,0.12);line-height:1;pointer-events:none">?</div>
+              <div style="font-size:16px;font-weight:800;letter-spacing:0.16em;color:${col};text-transform:uppercase">${escHtml(spec.tag || 'CÂU HỎI CỐT LÕI')}</div>
+              <div style="margin-top:12px;font-size:40px;font-weight:900;color:#F8FAFC;line-height:1.25;max-width:1360px">${escHtml(spec.question || '')}</div>
+            </div>
+            ${optsHtml ? `<div style="display:flex;gap:26px;margin-top:28px">${optsHtml}</div>` : ''}
+          </div>
+        `;
+      }
+
+    } else if (layout === 'brand_sting') {
+      // Channel identity sting ("Chào các bạn, đây là Góc Nhìn Của Vũ") with frosted glass pills over real cityscape
+      const pIn = easeOutBack(t / 0.6);
+      const barW = Math.round(360 * easeOutQuart(t / 0.7));
+      const pStance = easeOutCubic((t - 1.1) / 0.5);
+      bodyHtml = `
+        <div style="position:absolute;left:128px;right:128px;top:220px;bottom:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
+          <div style="opacity:${clamp(pIn,0,1).toFixed(2)};transform:scale(${lerp(0.92,1.0,clamp(pIn,0,1)).toFixed(3)})">
+            <div style="font-size:20px;font-weight:800;letter-spacing:0.22em;color:#F59E0B;text-transform:uppercase;text-shadow:0 4px 16px rgba(0,0,0,0.8)">@GocNhinCuaVu</div>
+            <div style="margin-top:14px;font-size:66px;font-weight:900;color:#F8FAFC;letter-spacing:-0.015em;text-shadow:0 8px 32px rgba(0,0,0,0.9)">${escHtml(spec.brand_title || 'GÓC NHÌN CỦA VŨ')}</div>
+            <div style="width:${barW}px;height:5px;border-radius:3px;background:linear-gradient(90deg,#38BDF8,#F59E0B);margin:24px auto"></div>
+          </div>
+          <div style="display:flex;gap:24px;margin-top:16px;opacity:${pStance.toFixed(2)};transform:translateY(${((1-pStance)*16).toFixed(1)}px)">
+            <div style="padding:16px 34px;border-radius:14px;background:rgba(13,17,23,0.74);backdrop-filter:blur(10px);border:1.8px solid #38BDF8;font-size:24px;font-weight:800;color:#F8FAFC;box-shadow:0 12px 30px rgba(0,0,0,0.5)">${escHtml(spec.pill_left || 'KHÔNG PHE KHEN')}</div>
+            <div style="padding:16px 34px;border-radius:14px;background:rgba(13,17,23,0.74);backdrop-filter:blur(10px);border:1.8px solid #F59E0B;font-size:24px;font-weight:800;color:#F8FAFC;box-shadow:0 12px 30px rgba(0,0,0,0.5)">${escHtml(spec.pill_right || 'KHÔNG PHE CHÊ')}</div>
+          </div>
+          ${spec.tagline ? `<div style="margin-top:26px;opacity:${pStance.toFixed(2)};font-size:24px;font-weight:600;color:#E2E8F0;text-shadow:0 4px 18px rgba(0,0,0,0.9)">${escHtml(spec.tagline)}</div>` : ''}
+        </div>
+      `;
+    }
+
+    // Subtle documentary camera push inside safe margin bounds (no cheesy sweep beam or telemetry label)
+    const camScale = lerp(1.0, 1.022, clamp(t / Math.max(0.5, dur), 0, 1)).toFixed(4);
+    const camY = lerp(5.0, -5.0, clamp(t / Math.max(0.5, dur), 0, 1)).toFixed(2);
+    const progPct = clamp((t / Math.max(0.5, dur)) * 100, 0, 100).toFixed(2);
+
+    root.innerHTML = `
+      <div style="width:100%;height:100%;opacity:${pFadeOut.toFixed(3)}">
+        ${headerHtml(spec.kicker !== undefined ? spec.kicker : 'CƠ CHẾ & DÒNG TIỀN', spec.title, spec.subtitle, pHead)}
+        <div style="position:absolute;inset:0;transform:translateY(${camY}px) scale(${camScale});transform-origin:center center">
+          ${bodyHtml}
+        </div>
+        <div style="position:absolute;left:96px;right:96px;bottom:56px;height:3px;background:rgba(148,163,184,0.12);border-radius:2px;overflow:hidden;z-index:14">
+          <div style="width:${progPct}%;height:100%;background:linear-gradient(90deg,#38BDF8,#F59E0B);border-radius:2px"></div>
+        </div>
+        ${sourceHtml(spec.source, pHead)}
+      </div>
+    `;
+  }
+
+  function renderPlaceholder(root, spec, t, dur) {
+    const pHead = easeOutCubic(t / 0.5);
+    const col = resolveColor(spec.accent || TOKENS.blue, TOKENS.blue);
+    const align = spec.align || 'full';
+    const camScale = lerp(1.0, 1.024, clamp(t / Math.max(0.5, dur), 0, 1)).toFixed(4);
+    const boxPos = align === 'left'
+      ? 'left:96px;width:780px;top:235px;bottom:145px;'
+      : (align === 'right'
+        ? 'right:96px;width:780px;top:235px;bottom:145px;'
+        : 'left:128px;right:128px;top:190px;bottom:128px;');
+    const titleSz = align === 'full' ? 48 : 34;
+    const descSz = align === 'full' ? 25 : 20;
+    const padSz = align === 'full' ? 54 : 34;
+    const tags = Array.isArray(spec.tags) ? spec.tags : [];
+    const tagsHtml = tags.map((tg, ti) => {
+      const pt = easeOutCubic((t - 0.35 - ti * 0.45) / 0.38);
+      return `<span style="opacity:${pt.toFixed(2)};padding:8px 18px;border-radius:999px;background:rgba(56,189,248,0.12);border:1.5px solid ${col};color:#F8FAFC;font-size:19px;font-weight:700">${escHtml(tg)}</span>`;
+    }).join('');
+    root.innerHTML = `
+      <div style="width:100%;height:100%;transform:scale(${camScale});transform-origin:center center">
+        <div style="position:absolute;${boxPos}border:1.8px solid ${col};border-left:7px solid ${col};border-radius:22px;background:linear-gradient(150deg, rgba(18,22,31,0.95), rgba(13,17,23,0.96));padding:${padSz}px;display:flex;flex-direction:column;justify-content:center;gap:18px;opacity:${pHead.toFixed(2)};box-shadow:0 22px 48px rgba(0,0,0,0.55)">
+          <div style="font-size:16px;font-weight:800;letter-spacing:0.16em;color:${col};text-transform:uppercase">${escHtml(spec.kicker || `HỒ SƠ TƯ LIỆU • ${spec.scene_id || ''}`)}</div>
+          <div style="font-size:${titleSz}px;font-weight:900;color:#F8FAFC;line-height:1.2">${escHtml(spec.title || '')}</div>
+          <div style="font-size:${descSz}px;color:#CBD5E1;line-height:1.45">${escHtml(spec.description || '')}</div>
+          ${tagsHtml ? `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:6px">${tagsHtml}</div>` : ''}
+          <div style="margin-top:10px;padding:10px 16px;border-radius:10px;background:rgba(148,163,184,0.08);border:1px solid rgba(148,163,184,0.22);font-size:16px;font-weight:600;color:#94A3B8;align-self:flex-start">
+            B-roll slot: ${escHtml(spec.expected_file || '')}${spec.credit_hint ? ` • Credit: ${escHtml(spec.credit_hint)}` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderOverlayCard(root, spec, t, dur) {
+    const mode = spec.overlay_mode || 's15_cards';
+    let html = '';
+    if (mode === 's03_hud') {
+      const pL = easeOutCubic((t - 0.35) / 0.5);
+      const pR = easeOutCubic((t - 1.25) / 0.5);
+      const ltStart = spec.lower_third_start != null ? Number(spec.lower_third_start) : Math.max(2.0, dur - 5.0);
+      const ltEnd = ltStart + 3.0;
+      const showLt = t >= ltStart && t <= ltEnd;
+      const pLt = showLt ? Math.min(easeOutCubic((t - ltStart) / 0.35), clamp((ltEnd - t) / 0.4, 0, 1)) : 0;
+      const glowPulse = (0.20 + 0.14 * Math.sin(t * 3.0)).toFixed(2);
+      html = `
+        <svg class="layer-svg" viewBox="0 0 1920 1080">
+          <line x1="1030" y1="0" x2="890" y2="1080" stroke="#38BDF8" stroke-width="5" stroke-opacity="0.92" />
+          <line x1="1030" y1="0" x2="890" y2="1080" stroke="#38BDF8" stroke-width="20" stroke-opacity="${glowPulse}" />
+        </svg>
+        <div style="position:absolute;left:96px;top:116px;opacity:${pL.toFixed(2)};padding:16px 26px;border-radius:14px;background:rgba(13,17,23,0.82);backdrop-filter:blur(8px);border:2px solid #F59E0B;border-left:6px solid #F59E0B">
+          <div style="font-size:15px;font-weight:800;letter-spacing:0.14em;color:#F59E0B">PHE CẢM TÍNH</div>
+          <div style="margin-top:4px;font-size:28px;font-weight:900;color:#F8FAFC">VINAXUKI — Tiếc nuối / Bênh vực</div>
+        </div>
+        <div style="position:absolute;right:96px;top:116px;opacity:${pR.toFixed(2)};padding:16px 26px;border-radius:14px;background:rgba(13,17,23,0.82);backdrop-filter:blur(8px);border:2px solid #EF4444;border-right:6px solid #EF4444;text-align:right">
+          <div style="font-size:15px;font-weight:800;letter-spacing:0.14em;color:#EF4444">PHE PHẢN BIỆN</div>
+          <div style="margin-top:4px;font-size:28px;font-weight:900;color:#F8FAFC">VINFAST — Tranh cãi / Soi xét</div>
+        </div>
+        ${showLt ? `
+          <div style="position:absolute;left:96px;bottom:118px;opacity:${pLt.toFixed(2)};transform:translateX(${((1-pLt)*-24).toFixed(1)}px);padding:16px 28px;border-radius:14px;background:rgba(13,17,23,0.88);backdrop-filter:blur(8px);border:1.8px solid #38BDF8;border-left:6px solid #F59E0B">
+            <div style="font-size:28px;font-weight:900;color:#F8FAFC">Góc Nhìn Của Vũ</div>
+            <div style="font-size:18px;font-weight:600;color:#94A3B8">@GocNhinCuaVu • Phân tích kinh tế thực chứng</div>
+          </div>
+        ` : ''}
+      `;
+    } else if (mode === 'media_tag') {
+      const col = resolveColor(spec.accent || '#38BDF8', '#38BDF8');
+      const pTag = easeOutCubic((t - 0.30) / 0.45);
+      const pFade = t > Math.max(1.2, dur - 0.35) ? clamp((dur - t) / 0.35, 0, 1) : 1;
+      const tags = Array.isArray(spec.tags) ? spec.tags : [];
+      const chips = tags.map((tg, ti) => {
+        const pt = easeOutCubic((t - (0.65 + ti * 0.25)) / 0.35);
+        return `<span style="opacity:${pt.toFixed(2)};padding:5px 13px;border-radius:999px;background:rgba(13,17,23,0.84);border:1.4px solid ${col};color:#F8FAFC;font-size:16px;font-weight:700">${escHtml(tg)}</span>`;
+      }).join('');
+      html = `
+        <div style="
+          position:absolute;left:96px;bottom:108px;max-width:780px;
+          opacity:${(pTag * pFade).toFixed(2)};transform:translateY(${((1-pTag)*16).toFixed(1)}px);
+          background:rgba(13,17,23,0.82);backdrop-filter:blur(10px);
+          border:1.5px solid ${col};border-left:6px solid ${col};
+          border-radius:14px;padding:16px 24px;box-shadow:0 14px 34px rgba(0,0,0,0.58);
+        ">
+          ${spec.kicker ? `<div style="font-size:14px;font-weight:800;letter-spacing:0.14em;color:${col};text-transform:uppercase">${escHtml(spec.kicker)}</div>` : ''}
+          ${spec.title ? `<div style="margin-top:4px;font-size:26px;font-weight:900;color:#F8FAFC;line-height:1.25">${escHtml(spec.title)}</div>` : ''}
+          ${chips ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">${chips}</div>` : ''}
+        </div>
+      `;
+    } else if (mode === 's15_cards') {
+      const cards = spec.cards || [
+        { appear_at: 2.0, color: '#EF4444', title: 'VOLKSWAGEN (Đức)', text: 'Tính thu hẹp nhà máy, cắt giảm nhân sự' },
+        { appear_at: 7.5, color: '#F59E0B', title: 'HONDA & NISSAN', text: 'Mất thị phần tại TQ & ĐNÁ, tái cấu trúc' },
+      ];
+      cards.forEach((cd, ci) => {
+        const at = Number(cd.appear_at != null ? cd.appear_at : ci * 4.5);
+        const p = easeOutBack((t - at) / 0.45);
+        if (p <= 0.02) return;
+        const col = resolveColor(cd.color || '#EF4444', '#EF4444');
+        html += `
+          <div style="
+            position:absolute;left:96px;bottom:${260 - ci * 145}px;max-width:940px;
+            opacity:${clamp(p,0,1).toFixed(2)};transform:translateX(${((1-clamp(p,0,1))*-36).toFixed(1)}px);
+            background:rgba(13,17,23,0.92);border:2px solid ${col};border-left:6px solid ${col};
+            border-radius:16px;padding:18px 28px;box-shadow:0 16px 38px rgba(0,0,0,0.58);
+          ">
+            <div style="font-size:28px;font-weight:900;color:${col}">${escHtml(cd.title || '')}</div>
+            <div style="margin-top:4px;font-size:22px;font-weight:700;color:#F8FAFC">${escHtml(cd.text || '')}</div>
+          </div>
+        `;
+      });
+    }
+    root.innerHTML = `<div style="width:100%;height:100%">${html}</div>`;
+  }
+
+  function renderFlow(root, spec, t, dur) {
+    if (spec.layout && spec.layout !== 'default') {
+      renderFlowLayout(root, spec, t, dur, spec.layout);
+      return;
+    }
+    const W = CANVAS_W, H = CANVAS_H;
+    const isVert = H > W;
+    const pHead = easeOutCubic(t / 0.52);
+    const pFadeOut = t > dur - 0.22 ? clamp((dur - t) / 0.22, 0.25, 1) : 1;
+
+    const nodes = spec.nodes || [];
+    const edges = spec.edges || [];
+    const boxes = spec.compare_boxes || [];
+    const punchline = spec.punchline_text || '';
+    const punchAt = (spec.punchline_at_ratio != null ? spec.punchline_at_ratio : 0.62) * dur;
+
+    const hasNodes = nodes.length > 0;
+    const hasBoxes = boxes.length > 0;
+
+    // Layout geometry
+    const areaX = isVert ? 48 : 72;
+    const areaW = W - areaX * 2;
+    const topY = isVert ? 360 : 215;
+    const bottomLimit = isVert ? (H - 420) : (H - 110);
+    const punchH = punchline ? (isVert ? 120 : 92) : 0;
+    const availH = bottomLimit - topY - punchH - (punchline ? 24 : 0);
+
+    const nodesH = hasNodes ? (hasBoxes ? availH * 0.48 : availH * 0.86) : 0;
+    const boxesTop = hasNodes ? (topY + nodesH + 28) : topY;
+    const boxesH = hasBoxes ? (hasNodes ? availH * 0.46 : availH * 0.86) : 0;
+
+    let svg = `
+      <defs>
+        <filter id="flowGlow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="5" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs>
+    `;
+
+    // Position nodes horizontally (16:9) or vertical stack (9:16) with generous edge-label clearance
+    const nodePos = {};
+    let edgeLabelsHtml = '';
+    if (hasNodes) {
+      const n = nodes.length;
+      if (!isVert) {
+        const gap = n <= 3 ? 190 : 130;
+        const nw = Math.min(430, (areaW - gap * (n - 1)) / n);
+        const nh = Math.min(250, nodesH - 20);
+        const totalW = n * nw + (n - 1) * gap;
+        const sx = areaX + (areaW - totalW) / 2;
+        const ny = topY + (nodesH - nh) / 2;
+        nodes.forEach((nd, i) => {
+          const x = sx + i * (nw + gap);
+          nodePos[nd.id] = { x, y: ny, w: nw, h: nh, cx: x + nw / 2, cy: ny + nh / 2, idx: i };
+        });
+      } else {
+        const gapY = 58;
+        const nw = areaW - 24;
+        const nh = Math.min(142, (nodesH - gapY * (n - 1)) / n);
+        const sx = areaX + 12;
+        nodes.forEach((nd, i) => {
+          const y = topY + i * (nh + gapY);
+          nodePos[nd.id] = { x: sx, y, w: nw, h: nh, cx: sx + nw / 2, cy: y + nh / 2, idx: i };
+        });
+      }
+
+      // Animated dashed edges
+      const dashOffset = -(t * 52);
+      edges.forEach((ed, ei) => {
+        const a = nodePos[ed.from];
+        const b = nodePos[ed.to];
+        if (!a || !b) return;
+        const col = resolveColor(ed.color, TOKENS.amber);
+        const pe = easeOutCubic((t - (0.35 + ei * 0.25)) / 0.55);
+        if (pe <= 0.02) return;
+
+        let x1, y1, x2, y2;
+        if (!isVert) {
+          x1 = a.x + a.w + 6; y1 = a.cy;
+          x2 = b.x - 14; y2 = b.cy;
+        } else {
+          x1 = a.cx; y1 = a.y + a.h + 6;
+          x2 = b.cx; y2 = b.y - 14;
+        }
+        const ex = lerp(x1, x2, pe);
+        const ey = lerp(y1, y2, pe);
+        svg += `
+          <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}"
+                stroke="${col}" stroke-width="4.5"
+                ${ed.dashed !== false ? `stroke-dasharray="14 10" stroke-dashoffset="${dashOffset.toFixed(1)}"` : ''}
+                stroke-linecap="round" filter="url(#flowGlow)" />
+        `;
+        const ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+        svg += `
+          <g transform="translate(${ex.toFixed(1)},${ey.toFixed(1)}) rotate(${ang.toFixed(1)})">
+            <polygon points="8,0 -10,-8 -6,0 -10,8" fill="${col}" />
+          </g>
+        `;
+        if (ed.label && pe > 0.6) {
+          const lx = (x1 + x2) / 2;
+          const ly = (y1 + y2) / 2 - (isVert ? 0 : 42);
+          edgeLabelsHtml += `
+            <div style="
+              position:absolute;left:${lx.toFixed(1)}px;top:${ly.toFixed(1)}px;
+              transform:translate(-50%,-50%);z-index:12;
+              background:#0B1020;border:1.5px solid ${col};border-radius:8px;
+              padding:5px 12px;white-space:nowrap;
+              color:${col};font-size:15px;font-weight:800;
+              box-shadow:0 6px 18px rgba(0,0,0,0.45);
+            ">${escHtml(ed.label)}</div>
+          `;
+        }
+      });
+    }
+
+    // HTML Nodes + Compare Boxes + Punchline (crisp automatic Vietnamese text wrapping!)
+    let cardsHtml = '';
+    nodes.forEach((nd, i) => {
+      const p = nodePos[nd.id];
+      const col = resolveColor(nd.color, TOKENS.blue);
+      const pn = easeOutQuart((t - (0.12 + i * 0.22)) / 0.52);
+      const ty = (1 - pn) * 26;
+      cardsHtml += `
+        <div style="
+          position:absolute;left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;
+          width:${p.w.toFixed(1)}px;height:${p.h.toFixed(1)}px;
+          opacity:${pn.toFixed(3)};transform:translateY(${ty.toFixed(1)}px);
+          background:rgba(15,23,42,0.92);
+          border:1.8px solid ${col};
+          border-top:5px solid ${col};
+          border-radius:16px;
+          padding:${isVert ? '10px 22px' : '22px 24px'};
+          box-shadow:0 14px 32px rgba(0,0,0,0.45);
+          display:flex;flex-direction:column;justify-content:center;gap:${isVert ? '3px' : '8px'};
+        ">
+          ${nd.badge ? `<div style="font-size:${isVert ? 13 : 14}px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:${col}">${escHtml(nd.badge)}</div>` : ''}
+          <div style="font-size:${isVert ? 22 : 25}px;font-weight:800;color:#F8FAFC;line-height:1.2">${escHtml(nd.label)}</div>
+          ${nd.value ? `<div style="font-size:${isVert ? 24 : 32}px;font-weight:900;color:${col};line-height:1.12">${escHtml(nd.value)}</div>` : ''}
+          ${nd.sublabel ? `<div style="font-size:${isVert ? 16 : 18}px;font-weight:500;color:#94A3B8;line-height:1.28">${escHtml(nd.sublabel)}</div>` : ''}
+        </div>
+      `;
+    });
+
+    if (hasBoxes) {
+      const nb = boxes.length;
+      const gapB = 28;
+      const bw = isVert ? areaW : (areaW - gapB * (nb - 1)) / nb;
+      const bh = isVert ? Math.min(240, (boxesH - gapB * (nb - 1)) / nb) : Math.min(280, boxesH);
+      boxes.forEach((bx, bi) => {
+        const col = resolveColor(bx.tone, bi === 0 ? TOKENS.green : TOKENS.red);
+        const bgTint = bx.tone === 'red' ? 'rgba(239,68,68,0.09)'
+                     : (bx.tone === 'green' ? 'rgba(34,197,94,0.09)' : 'rgba(56,189,248,0.09)');
+        const pb = easeOutQuart((t - (0.55 + bi * 0.25)) / 0.55);
+        const x = isVert ? areaX : (areaX + bi * (bw + gapB));
+        const y = isVert ? (boxesTop + bi * (bh + gapB)) : (boxesTop + (boxesH - bh) / 2);
+        const ptsHtml = (bx.points || []).map(pt =>
+          `<div style="display:flex;gap:10px;align-items:flex-start;font-size:${isVert ? 19 : 20}px;color:#E2E8F0;line-height:1.35"><span style="color:${col};font-weight:900">▪</span><span>${escHtml(pt)}</span></div>`
+        ).join('');
+        cardsHtml += `
+          <div style="
+            position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;
+            width:${bw.toFixed(1)}px;height:${bh.toFixed(1)}px;
+            opacity:${pb.toFixed(3)};transform:translateY(${((1 - pb) * 24).toFixed(1)}px);
+            background:linear-gradient(145deg, ${bgTint}, rgba(15,23,42,0.92));
+            border:1.8px solid ${col};border-radius:18px;
+            padding:22px 28px;
+            box-shadow:0 16px 36px rgba(0,0,0,0.45);
+            display:flex;flex-direction:column;justify-content:center;gap:10px;
+          ">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px">
+              <div style="font-size:${isVert ? 24 : 26}px;font-weight:800;color:${col};text-transform:uppercase;letter-spacing:0.03em">${escHtml(bx.title)}</div>
+              ${bx.value ? `<div style="font-size:${isVert ? 28 : 32}px;font-weight:900;color:#F8FAFC">${escHtml(bx.value)}</div>` : ''}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">${ptsHtml}</div>
+          </div>
+        `;
+      });
+    }
+
+    let punchHtml = '';
+    if (punchline && t >= punchAt) {
+      const pp = easeOutBack((t - punchAt) / 0.42);
+      const op = clamp((t - punchAt) / 0.22, 0, 1);
+      const sc = lerp(0.92, 1.0, clamp(pp, 0, 1.06));
+      const py = bottomLimit - punchH;
+      punchHtml = `
+        <div style="
+          position:absolute;left:${areaX}px;right:${areaX}px;top:${py}px;min-height:${punchH - 6}px;
+          opacity:${op.toFixed(3)};transform:scale(${sc.toFixed(3)});
+          background:linear-gradient(90deg, rgba(245,158,11,0.16), rgba(15,23,42,0.96) 35%, rgba(245,158,11,0.12));
+          border:2px solid #F59E0B;border-radius:16px;
+          padding:18px 28px;
+          display:flex;align-items:center;justify-content:center;text-align:center;
+          font-size:${isVert ? 24 : 26}px;font-weight:800;color:#F8FAFC;line-height:1.32;
+          box-shadow:0 16px 40px rgba(0,0,0,0.55), 0 0 28px rgba(245,158,11,0.18);
+        ">
+          ${escHtml(punchline)}
+        </div>
+      `;
+    }
+
+    root.innerHTML = `
+      <div style="width:100%;height:100%;opacity:${pFadeOut.toFixed(3)}">
+        ${headerHtml(spec.kicker !== undefined ? spec.kicker : 'CƠ CHẾ & DÒNG TIỀN', spec.title, spec.subtitle, pHead)}
+        <svg class="layer-svg" viewBox="0 0 ${W} ${H}">${svg}</svg>
+        ${cardsHtml}
+        ${edgeLabelsHtml}
+        ${punchHtml}
+        ${sourceHtml(spec.source, pHead)}
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 4. MINIMALIST ACT TITLE CARD RENDERER
+  // =========================================================================
+  function renderTitleCard(root, spec, t, dur) {
+    const isVert = CANVAS_H > CANVAS_W;
+    const pIn = easeOutCubic(t / 0.55);
+    const pOut = t > Math.max(0.7, dur - 0.4) ? clamp((dur - t) / 0.4, 0, 1) : 1;
+    const op = Math.min(pIn, pOut);
+    const barW = Math.round((isVert ? 220 : 320) * easeOutQuart(t / 0.65));
+    const ty = ((1 - pIn) * 24).toFixed(1);
+
+    root.innerHTML = `
+      <div style="
+        width:100%;height:100%;
+        display:flex;flex-direction:column;align-items:center;justify-content:center;
+        padding:80px;text-align:center;opacity:${op.toFixed(3)};
+        transform:translateY(${ty}px);
+      ">
+        ${spec.kicker ? `<div style="font-size:${isVert ? 24 : 24}px;font-weight:800;letter-spacing:0.22em;text-transform:uppercase;color:#F59E0B;margin-bottom:20px">${escHtml(spec.kicker)}</div>` : ''}
+        <div style="width:${barW}px;height:4px;border-radius:2px;background:linear-gradient(90deg,#38BDF8,#F59E0B);margin-bottom:30px"></div>
+        <div style="font-size:${isVert ? 56 : 68}px;font-weight:900;color:#F8FAFC;line-height:1.18;max-width:1420px;letter-spacing:-0.015em">
+          ${escHtml(spec.title || '')}
+        </div>
+        ${spec.subtitle ? `<div style="margin-top:22px;font-size:${isVert ? 26 : 28}px;font-weight:500;color:#94A3B8;max-width:1100px;line-height:1.45">${escHtml(spec.subtitle)}</div>` : ''}
+      </div>
+    `;
+  }
+
+  function _modSvgIcon(kind, color, size) {
+    const sz = size || 44;
+    const c = color || '#F59E0B';
+    const k = String(kind || '').toLowerCase();
+    if (k.includes('bank') || k.includes('tiền gửi') || k.includes('kho tiền') || k.includes('vault')) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 22 7 12 2"/><line x1="6" y1="7" x2="6" y2="17"/><line x1="10" y1="7" x2="10" y2="17"/><line x1="14" y1="7" x2="14" y2="17"/><line x1="18" y1="7" x2="18" y2="17"/><rect x="3" y="17" width="18" height="4" rx="1"/></svg>`;
+    }
+    if (k.includes('địa ốc') || k.includes('nhà') || k.includes('bất động sản') || k.includes('tắc') || k.includes('lock')) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="9" y1="7" x2="9" y2="7.01"/><line x1="15" y1="7" x2="15" y2="7.01"/><line x1="9" y1="11" x2="9" y2="11.01"/><line x1="15" y1="11" x2="15" y2="11.01"/><path d="M10 21v-5h4v5"/></svg>`;
+    }
+    if (k.includes('lãi') || k.includes('rate') || k.includes('percent') || k.includes('%')) {
+      return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>`;
+    }
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>`;
+  }
+
+  function _animateMetricString(rawVal, progress) {
+    const s = String(rawVal == null ? '' : rawVal).trim();
+    const m = s.match(/^([^\d+-]*)([+-]?\d+(?:[.,]\d+)?)(.*)$/);
+    if (!m) return s;
+    const pre = m[1] || '';
+    const numStr = m[2];
+    const suf = m[3] || '';
+    const useComma = numStr.includes(',');
+    const decPart = useComma ? (numStr.split(',')[1] || '') : (numStr.includes('.') && numStr.split('.')[1].length <= 2 ? numStr.split('.')[1] : '');
+    const decs = decPart.length;
+    const cleanNum = useComma ? Number(numStr.replace(/\./g, '').replace(',', '.')) : Number(numStr.replace(/,/g, ''));
+    if (!isFinite(cleanNum)) return s;
+    const cur = cleanNum * clamp(progress, 0, 1);
+    return pre + fmtNumVi(cur, decs) + suf;
+  }
+
+  function renderDossierCard(root, spec, t, dur) {
+    const isVert = CANVAS_H > CANVAS_W;
+    // Support legacy archival light card only if `facts`/`points` passed without Dark-Mode `metrics`/`headline`
+    if ((spec.facts || spec.points) && !spec.metrics && !spec.headline) {
+      const pIn = easeOutCubic(clamp(t / 0.45, 0, 1));
+      root.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;opacity:${pIn.toFixed(3)}"><div style="background:#161B22;border:1.5px solid #30363D;border-radius:12px;padding:48px 56px;max-width:1360px"><div style="font-size:26px;font-weight:700;color:#F59E0B;letter-spacing:0.12em">${escHtml(spec.file_code || 'HỒ SƠ')}</div><div style="margin-top:12px;font-size:52px;font-weight:800;color:#F0F6FC">${escHtml(spec.name || spec.title || '')}</div></div></div>`;
+      return;
+    }
+
+    const pCard = easeOutCubic(clamp(t / 0.48, 0, 1));
+    const pStamp = easeOutBack(clamp((t - 0.32) / 0.42, 0, 1));
+    const pCount = easeOutQuart(clamp((t - 0.18) / Math.min(1.35, dur * 0.42), 0, 1));
+    const pOut = t > dur - 0.24 ? clamp((dur - t) / 0.24, 0.25, 1) : 1;
+
+    const badge = String(spec.badge || spec.kicker || 'HỒ SƠ PHÂN TÍCH').trim();
+    const headline = String(spec.headline || spec.title || '').trim();
+    const subtitle = String(spec.subtitle || '').trim();
+    const metrics = Array.isArray(spec.metrics) ? spec.metrics : [];
+    const portrait = String(spec.image || spec.portrait_image || '').trim();
+    const calloutTag = String(spec.callout_tag || '').trim();
+    const sourceTxt = String(spec.source || spec.source_note || '').trim();
+
+    const padX = isVert ? 56 : 96;
+    const cardW = CANVAS_W - padX * 2;
+    const cardH = isVert ? 1080 : 660;
+    const cardTop = isVert ? 340 : 185;
+    const ty = (1 - pCard) * 24;
+    const camPush = lerp(1.0, 1.026, t / Math.max(1, dur));
+
+    const metricsHtml = metrics.map((m, idx) => {
+      const mCol = resolveColor(m.color || '#10B981', '#10B981');
+      const pm = easeOutCubic(clamp((t - 0.24 - idx * 0.18) / 0.45, 0, 1));
+      const valAnim = _animateMetricString(m.value || '', pCount);
+      const valFs = idx === 0 ? (isVert ? 78 : 92) : (isVert ? 52 : 60);
+      return `
+        <div style="
+          margin-top:${idx === 0 ? 28 : 20}px;
+          padding:${idx === 0 ? '26px 32px' : '18px 28px'};
+          background:#0D1117;
+          border:1.5px solid #30363D;
+          border-left:6px solid ${mCol};
+          border-radius:12px;
+          opacity:${pm.toFixed(3)};
+          transform:translateY(${((1 - pm) * 16).toFixed(1)}px);
+        ">
+          <div style="font-size:28px;font-weight:600;color:#8B949E;line-height:1.3">${escHtml(m.label || '')}</div>
+          <div style="margin-top:8px;font-size:${valFs}px;font-weight:800;color:${mCol};line-height:1.08;font-variant-numeric:tabular-nums;letter-spacing:-0.02em">
+            ${escHtml(valAnim)}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    root.innerHTML = `
+      <div style="width:100%;height:100%;opacity:${pOut.toFixed(3)};position:relative">
+        <div style="
+          position:absolute;left:${padX}px;top:${cardTop}px;width:${cardW}px;min-height:${cardH}px;
+          background:#161B22;border:1.5px solid #30363D;border-radius:12px;
+          padding:${isVert ? '44px 40px' : '52px 60px'};
+          display:flex;flex-direction:${isVert ? 'column' : 'row'};gap:${isVert ? 36 : 56}px;align-items:stretch;
+          opacity:${pCard.toFixed(3)};transform:translateY(${ty.toFixed(1)}px) scale(${camPush.toFixed(4)});
+        ">
+          <!-- Left Monochrome Archival / Emblem Frame -->
+          <div style="
+            width:${isVert ? '100%' : '440px'};height:${isVert ? '300px' : 'auto'};flex-shrink:0;
+            background:#0D1117;border:1.5px solid #30363D;border-radius:12px;
+            display:flex;flex-direction:column;align-items:center;justify-content:center;
+            padding:32px;position:relative;overflow:hidden;
+          ">
+            ${portrait
+              ? `<img src="${portrait}" style="width:100%;height:100%;object-fit:cover;filter:grayscale(1) contrast(1.22)" />`
+              : `
+                <div style="width:136px;height:136px;border-radius:20px;background:#161B22;border:1.5px solid #30363D;display:flex;align-items:center;justify-content:center">
+                  ${_modSvgIcon(headline + ' ' + badge, '#F59E0B', 76)}
+                </div>
+                <div style="margin-top:26px;font-size:26px;font-weight:700;color:#8B949E;letter-spacing:0.10em;text-transform:uppercase;text-align:center">
+                  ${escHtml(spec.portrait_label || 'DỮ LIỆU ĐỊNH LƯỢNG')}
+                </div>
+              `
+            }
+            <div style="
+              position:absolute;top:22px;left:22px;
+              padding:6px 16px;border-radius:8px;background:#161B22;border:1.5px solid #30363D;
+              font-size:24px;font-weight:700;color:#F59E0B;letter-spacing:0.08em;
+            ">HỒ SƠ THỰC CHỨNG</div>
+          </div>
+
+          <!-- Right Core Dossier Metrics -->
+          <div style="flex:1;display:flex;flex-direction:column;justify-content:center">
+            <div style="display:flex;align-items:center;gap:14px">
+              <span style="width:32px;height:4px;border-radius:2px;background:#F59E0B;display:inline-block"></span>
+              <span style="font-size:26px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#F59E0B">${escHtml(badge)}</span>
+            </div>
+            <div style="margin-top:14px;font-size:${isVert ? 46 : 54}px;font-weight:800;color:#F0F6FC;line-height:1.15;letter-spacing:-0.015em">
+              ${escHtml(headline)}
+            </div>
+            ${subtitle ? `<div style="margin-top:10px;font-size:28px;font-weight:500;color:#8B949E;line-height:1.35">${escHtml(subtitle)}</div>` : ''}
+            ${metricsHtml}
+            ${calloutTag ? `
+              <div style="
+                margin-top:24px;align-self:flex-start;
+                padding:10px 24px;border-radius:8px;background:rgba(245,158,11,0.14);border:1.5px solid #F59E0B;
+                font-size:28px;font-weight:800;color:#F59E0B;letter-spacing:0.06em;
+                opacity:${clamp(pStamp, 0, 1).toFixed(3)};transform:scale(${lerp(0.92, 1.0, clamp(pStamp, 0, 1.05)).toFixed(3)});
+              ">${escHtml(calloutTag)}</div>
+            ` : ''}
+          </div>
+        </div>
+        ${sourceHtml(sourceTxt, pCard)}
+      </div>
+    `;
+  }
+
+  function renderChartDiverge(root, spec, t, dur) {
+    const isVert = CANVAS_H > CANVAS_W;
+    const pHead = easeOutCubic(clamp(t / 0.45, 0, 1));
+    const pOut = t > dur - 0.24 ? clamp((dur - t) / 0.24, 0.25, 1) : 1;
+    const kicker = String(spec.kicker || 'ĐỐI CHIẾU SỐ LIỆU').trim();
+    const title = String(spec.title || '').trim();
+    const subtitle = String(spec.subtitle || '').trim();
+    const calloutTag = String(spec.callout_tag || '').trim();
+    const sourceTxt = String(spec.source || spec.source_note || '').trim();
+
+    const padX = isVert ? 56 : 96;
+    const cardX = padX;
+    const cardY = isVert ? 340 : 196;
+    const cardW = CANVAS_W - padX * 2;
+    const cardH = isVert ? 1060 : 684;
+
+    // Mode A: Dual Diverging Bars (left_bar #10B981 -> 0.3s hold -> right_bar #EF4444 + callout_tag pop)
+    if (spec.left_bar && spec.right_bar) {
+      const lb = spec.left_bar;
+      const rb = spec.right_bar;
+      const v1 = Math.max(0, Number(lb.value || 0));
+      const v2 = Math.max(0, Number(rb.value || 0));
+      const maxV = Math.max(1, v1, v2) * 1.18;
+
+      const p1 = easeOutCubic(clamp((t - 0.15) / 0.78, 0, 1));
+      // 0.30s dramatic pause after left bar lands at t=0.93s -> right bar launches at t=1.23s!
+      const p2 = easeOutQuart(clamp((t - 1.23) / 0.88, 0, 1));
+      const pTag = easeOutBack(clamp((t - 2.05) / 0.42, 0, 1));
+
+      const c1 = resolveColor(lb.color || '#10B981', '#10B981');
+      const c2 = resolveColor(rb.color || '#EF4444', '#EF4444');
+      const unit1 = String(lb.unit || '').trim();
+      const unit2 = String(rb.unit || unit1).trim();
+
+      const innerBottom = cardY + cardH - (isVert ? 120 : 104);
+      const maxBarH = isVert ? 500 : 350;
+      const h1 = Math.max(10, (v1 / maxV) * maxBarH * p1);
+      const h2 = Math.max(p2 > 0.01 ? 10 : 0, (v2 / maxV) * maxBarH * p2);
+
+      const barW = isVert ? 290 : 340;
+      const cx1 = isVert ? (CANVAS_W * 0.29) : (CANVAS_W * 0.33);
+      const cx2 = isVert ? (CANVAS_W * 0.71) : (CANVAS_W * 0.67);
+
+      const hasDec = (Math.abs(v1 - Math.round(v1)) > 0.04) || (Math.abs(v2 - Math.round(v2)) > 0.04);
+      const dec1 = hasDec ? 1 : 0;
+      const dec2 = hasDec ? 1 : 0;
+      const camPush = lerp(1.0, 1.022, t / Math.max(1, dur));
+
+      root.innerHTML = `
+        <div style="width:100%;height:100%;opacity:${pOut.toFixed(3)};position:relative;transform:scale(${camPush.toFixed(4)})">
+          ${headerHtml(kicker, title, subtitle, pHead)}
+          <div style="
+            position:absolute;left:${cardX}px;top:${cardY}px;width:${cardW}px;height:${cardH}px;
+            background:#161B22;border:1.5px solid #30363D;border-radius:12px;
+          "></div>
+
+          <svg class="layer-svg" viewBox="0 0 ${CANVAS_W} ${CANVAS_H}">
+            <!-- Horizontal gridlines -->
+            ${[0, 0.33, 0.66, 1.0].map((fr, gi) => {
+              const gy = innerBottom - fr * maxBarH;
+              return `<line x1="${cardX + 72}" y1="${gy.toFixed(1)}" x2="${cardX + cardW - 72}" y2="${gy.toFixed(1)}"
+                            stroke="${gi === 0 ? '#8B949E' : '#30363D'}" stroke-width="${gi === 0 ? 2 : 1}"
+                            stroke-dasharray="${gi === 0 ? '' : '6 6'}" />`;
+            }).join('')}
+
+            <!-- Left Bar (#10B981) -->
+            <rect x="${(cx1 - barW / 2).toFixed(1)}" y="${(innerBottom - h1).toFixed(1)}"
+                  width="${barW}" height="${h1.toFixed(1)}" rx="10" fill="${c1}" />
+
+            <!-- Right Diverging Bar (#EF4444) -->
+            ${h2 > 1 ? `
+              <rect x="${(cx2 - barW / 2).toFixed(1)}" y="${(innerBottom - h2).toFixed(1)}"
+                    width="${barW}" height="${h2.toFixed(1)}" rx="10" fill="${c2}" />
+            ` : ''}
+
+            <!-- Surge connector arrow -->
+            ${p2 > 0.35 ? `
+              <path d="M ${(cx1 + barW / 2 + 24).toFixed(1)} ${(innerBottom - h1 - 24).toFixed(1)} L ${(cx2 - barW / 2 - 24).toFixed(1)} ${(innerBottom - h2 - 24).toFixed(1)}"
+                    stroke="#F59E0B" stroke-width="3.5" stroke-dasharray="10 8" opacity="${clamp((p2 - 0.35) / 0.4, 0, 1).toFixed(2)}" />
+            ` : ''}
+          </svg>
+
+          <!-- Left Hero Value & Axis Label -->
+          <div style="
+            position:absolute;left:${(cx1 - 260).toFixed(1)}px;width:520px;top:${(innerBottom - h1 - (isVert ? 132 : 140)).toFixed(1)}px;
+            text-align:center;opacity:${p1.toFixed(3)};
+          ">
+            <div style="font-size:${isVert ? 76 : 90}px;font-weight:800;color:${c1};line-height:1.02;font-variant-numeric:tabular-nums">
+              ${escHtml(fmtNumVi(v1 * p1, dec1))}
+            </div>
+            ${unit1 ? `<div style="margin-top:4px;font-size:26px;font-weight:600;color:#8B949E">${escHtml(unit1)}</div>` : ''}
+          </div>
+          <div style="position:absolute;left:${(cx1 - 260).toFixed(1)}px;width:520px;top:${(innerBottom + 22).toFixed(1)}px;text-align:center;font-size:28px;font-weight:700;color:#F0F6FC">
+            ${escHtml(lb.label || '')}
+          </div>
+
+          <!-- Right Hero Value & Axis Label -->
+          ${p2 > 0.04 ? `
+            <div style="
+              position:absolute;left:${(cx2 - 270).toFixed(1)}px;width:540px;top:${(innerBottom - h2 - (isVert ? 132 : 140)).toFixed(1)}px;
+              text-align:center;opacity:${clamp(p2 * 1.4, 0, 1).toFixed(3)};
+            ">
+              <div style="font-size:${isVert ? 80 : 96}px;font-weight:800;color:${c2};line-height:1.02;font-variant-numeric:tabular-nums">
+                ${escHtml(fmtNumVi(v2 * p2, dec2))}
+              </div>
+              ${unit2 ? `<div style="margin-top:4px;font-size:26px;font-weight:600;color:#F0F6FC">${escHtml(unit2)}</div>` : ''}
+            </div>
+          ` : ''}
+          <div style="position:absolute;left:${(cx2 - 270).toFixed(1)}px;width:540px;top:${(innerBottom + 22).toFixed(1)}px;text-align:center;font-size:28px;font-weight:700;color:#F0F6FC;opacity:${clamp(p2 * 1.6, 0.35, 1).toFixed(2)}">
+            ${escHtml(rb.label || '')}
+          </div>
+
+          <!-- 3-Word Concept Callout Tag (placed top-left above shorter bar -> zero collision with tall right bar) -->
+          ${calloutTag && pTag > 0.02 ? `
+            <div style="
+              position:absolute;left:${cardX + 44}px;top:${cardY + 32}px;
+              padding:12px 28px;border-radius:10px;
+              background:#0D1117;border:2px solid #F59E0B;
+              font-size:${isVert ? 34 : 42}px;font-weight:800;color:#F59E0B;letter-spacing:0.05em;
+              opacity:${clamp(pTag, 0, 1).toFixed(3)};
+              transform:scale(${lerp(0.86, 1.0, clamp(pTag, 0, 1.08)).toFixed(3)});
+            ">${escHtml(calloutTag)}</div>
+          ` : ''}
+
+          ${sourceHtml(sourceTxt, pHead)}
+        </div>
+      `;
+      return;
+    }
+
+    // Mode B: Dual Diverging Lines fallback via standard chart renderer with 2-series colors
+    renderChart(root, Object.assign({ chart_type: 'line' }, spec), t, dur);
+  }
+
+  function renderPressHighlight(root, spec, t, dur) {
+    const isVert = CANVAS_H > CANVAS_W;
+    const pIn = easeOutCubic(clamp(t / 0.48, 0, 1));
+    const pZoom = easeOutQuart(clamp((t - 0.32) / 0.58, 0, 1));
+    const pSwipe = easeOutCubic(clamp((t - 0.72) / 0.78, 0, 1));
+    const pMetric = easeOutBack(clamp((t - 1.45) / 0.45, 0, 1));
+    const pOut = t > dur - 0.24 ? clamp((dur - t) / 0.24, 0.25, 1) : 1;
+
+    const pub = String(spec.publication || 'BÁO CÁO THỐNG KÊ').trim();
+    const quote = String(spec.highlight_quote || '').trim();
+    const zoomMetric = String(spec.zoom_metric || '').trim();
+    const sourceTxt = String(spec.source || spec.source_note || '').trim();
+
+    const camScale = lerp(1.0, 1.032, t / Math.max(1, dur));
+    const padX = isVert ? 52 : 110;
+    const sheetW = isVert ? 940 : 1480;
+    const sheetH = isVert ? 1040 : 700;
+    const sheetLeft = (CANVAS_W - sheetW) / 2;
+    const sheetTop = isVert ? 350 : 155;
+
+    const spotScale = lerp(0.96, 1.08, pZoom);
+
+    root.innerHTML = `
+      <div style="width:100%;height:100%;opacity:${pOut.toFixed(3)};position:relative">
+        <!-- Dimmed 35% Background Archival Press Sheet -->
+        <div style="
+          position:absolute;left:${sheetLeft}px;top:${sheetTop}px;width:${sheetW}px;height:${sheetH}px;
+          background:#D8D4CA;color:#161B22;border-radius:12px;padding:44px 56px;
+          filter:brightness(0.35) contrast(1.08);
+          transform:rotate(-1.1deg) scale(${camScale.toFixed(4)});
+          opacity:${pIn.toFixed(3)};overflow:hidden;
+          border:1.5px solid #30363D;
+        ">
+          <div style="display:flex;justify-content:space-between;border-bottom:3px solid #161B22;padding-bottom:14px;font-size:26px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em">
+            <span>${escHtml(pub)}</span>
+            <span>TÀI LIỆU THỐNG KÊ VĨ MÔ</span>
+          </div>
+          <div style="margin-top:26px;display:grid;grid-template-columns:${isVert ? '1fr' : '1fr 1fr'};gap:36px;font-size:24px;line-height:1.65;color:#222">
+            <div>Số liệu tổng hợp hệ thống tổ chức tín dụng cho thấy quy mô huy động vốn từ khu vực dân cư và tổ chức kinh tế duy trì đà tăng trưởng dương qua các quý. Tuy nhiên cấu trúc kỳ hạn tiền gửi ngắn hạn chiếm tỷ trọng lớn tạo ra độ vênh với nhu cầu vay trung và dài hạn.</div>
+            <div>Các ngân hàng thương mại tiếp tục kiểm soát chặt chẽ tỷ lệ dư nợ cho vay so với tổng tiền gửi theo quy định an toàn vốn, khiến mặt bằng lãi suất cho vay mua nhà và bất động sản sau thời gian ưu đãi duy trì ở ngưỡng cao.</div>
+          </div>
+        </div>
+
+        <!-- Spotlight Foreground Magnified Card (108% zoom + #F59E0B yellow highlighter swipe) -->
+        <div style="
+          position:absolute;left:${padX + (isVert ? 12 : 70)}px;right:${padX + (isVert ? 12 : 70)}px;
+          top:${isVert ? 510 : 285}px;
+          background:#161B22;border:2px solid #F59E0B;border-radius:12px;
+          padding:${isVert ? '38px 36px' : '44px 56px'};
+          box-shadow:0 28px 80px rgba(0,0,0,0.82);
+          opacity:${clamp(pZoom * 1.25, 0, 1).toFixed(3)};
+          transform:scale(${spotScale.toFixed(4)});
+        ">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:22px;border-bottom:1.5px solid #30363D;padding-bottom:16px">
+            <div style="font-size:26px;font-weight:700;color:#F59E0B;letter-spacing:0.06em;text-transform:uppercase">
+              ${escHtml(pub)}
+            </div>
+            ${zoomMetric && pMetric > 0.02 ? `
+              <div style="
+                padding:8px 24px;border-radius:10px;background:#0D1117;border:2px solid #EF4444;
+                font-size:${isVert ? 44 : 52}px;font-weight:800;color:#EF4444;font-variant-numeric:tabular-nums;
+                transform:scale(${lerp(0.88, 1.0, clamp(pMetric, 0, 1.06)).toFixed(3)});
+              ">${escHtml(zoomMetric)}</div>
+            ` : ''}
+          </div>
+
+          <div style="position:relative;padding:18px 22px;border-radius:8px;overflow:hidden;background:#0D1117">
+            <div style="
+              position:absolute;left:0;top:0;bottom:0;width:${(pSwipe * 100).toFixed(1)}%;
+              background:#F59E0B;z-index:1;
+            "></div>
+            <div style="
+              position:relative;z-index:2;
+              font-size:${isVert ? 34 : 40}px;font-weight:800;line-height:1.38;
+              color:${pSwipe > 0.52 ? '#0D1117' : '#F0F6FC'};
+            ">
+              “${escHtml(quote)}”
+            </div>
+          </div>
+        </div>
+
+        ${sourceHtml(sourceTxt, pIn)}
+      </div>
+    `;
+  }
+
+  function renderMechanismFlow(root, spec, t, dur) {
+    const isVert = CANVAS_H > CANVAS_W;
+    const pHead = easeOutCubic(clamp(t / 0.45, 0, 1));
+    const pOut = t > dur - 0.24 ? clamp((dur - t) / 0.24, 0.25, 1) : 1;
+
+    const kicker = String(spec.kicker || 'ĐƯỜNG TRUYỀN DẪN CƠ CHẾ').trim();
+    const title = String(spec.title || 'Chuỗi Truyền Dẫn Động Lực Tài Chính').trim();
+    const subtitle = String(spec.subtitle || '').trim();
+    const calloutTag = String(spec.callout_tag || '').trim();
+    const sourceTxt = String(spec.source || spec.source_note || '').trim();
+    const nodes = Array.isArray(spec.nodes) ? spec.nodes : [];
+    const n = Math.max(1, nodes.length);
+
+    const padX = isVert ? 56 : 96;
+    const areaW = CANVAS_W - padX * 2;
+    const topY = isVert ? 350 : 255;
+    const availH = isVert ? 1020 : 560;
+
+    // Sequential spotlight across first 72% of duration, then all active nodes illuminated together!
+    const stepWindow = (dur * 0.68) / n;
+    const curStep = Math.floor(t / Math.max(0.45, stepWindow));
+    const allLitPhase = t >= dur * 0.72;
+
+    const pos = [];
+    if (!isVert) {
+      const gap = n <= 3 ? 110 : 72;
+      const nw = (areaW - gap * (n - 1)) / n;
+      const nh = 390;
+      const ny = topY + (availH - nh) / 2;
+      nodes.forEach((nd, i) => {
+        const x = padX + i * (nw + gap);
+        pos.push({ x, y: ny, w: nw, h: nh, cx: x + nw / 2, cy: ny + nh / 2 });
+      });
+    } else {
+      const gapY = 64;
+      const nw = areaW;
+      const nh = Math.min(240, (availH - gapY * (n - 1)) / n);
+      nodes.forEach((nd, i) => {
+        const y = topY + i * (nh + gapY);
+        pos.push({ x: padX, y, w: nw, h: nh, cx: padX + nw / 2, cy: y + nh / 2 });
+      });
+    }
+
+    const dashOffset = -(t * 56);
+    let arrowsSvg = '';
+    for (let i = 0; i < n - 1; i++) {
+      const a = pos[i];
+      const b = pos[i + 1];
+      const pEdge = easeOutCubic(clamp((t - (i + 0.45) * stepWindow) / 0.45, 0, 1));
+      if (pEdge <= 0.02) continue;
+      const x1 = isVert ? a.cx : (a.x + a.w + 8);
+      const y1 = isVert ? (a.y + a.h + 8) : a.cy;
+      const x2 = isVert ? b.cx : (b.x - 14);
+      const y2 = isVert ? (b.y - 14) : b.cy;
+      const ex = lerp(x1, x2, pEdge);
+      const ey = lerp(y1, y2, pEdge);
+      const ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+      arrowsSvg += `
+        <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}"
+              stroke="#F59E0B" stroke-width="4.5" stroke-dasharray="14 10" stroke-dashoffset="${dashOffset.toFixed(1)}" stroke-linecap="round" />
+        <g transform="translate(${ex.toFixed(1)},${ey.toFixed(1)}) rotate(${ang.toFixed(1)})">
+          <polygon points="10,0 -10,-8 -6,0 -10,8" fill="#F59E0B" />
+        </g>
+      `;
+    }
+
+    const cardsHtml = nodes.map((nd, i) => {
+      const p = pos[i];
+      const pAppear = easeOutCubic(clamp((t - i * 0.16) / 0.42, 0, 1));
+      const isHighlighted = allLitPhase ? (nd.active !== false) : (i === Math.min(n - 1, curStep));
+      const isReached = i <= curStep || allLitPhase;
+      const borderCol = isHighlighted ? (nd.color ? resolveColor(nd.color, '#F59E0B') : (i === n - 1 ? '#EF4444' : '#F59E0B')) : '#30363D';
+      const cardOpacity = pAppear * (isHighlighted ? 1.0 : (isReached ? 0.72 : 0.40));
+      const scaleVal = isHighlighted ? 1.025 : 1.0;
+
+      return `
+        <div style="
+          position:absolute;left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;
+          width:${p.w.toFixed(1)}px;height:${p.h.toFixed(1)}px;
+          background:#161B22;
+          border:${isHighlighted ? '2.5px' : '1.5px'} solid ${borderCol};
+          border-top:6px solid ${borderCol};
+          border-radius:12px;
+          padding:${isVert ? '24px 32px' : '32px 30px'};
+          display:flex;flex-direction:${isVert ? 'row' : 'column'};
+          align-items:${isVert ? 'center' : 'flex-start'};
+          justify-content:space-between;gap:18px;
+          opacity:${cardOpacity.toFixed(3)};
+          transform:translateY(${((1 - pAppear) * 20).toFixed(1)}px) scale(${scaleVal.toFixed(3)});
+        ">
+          <div style="display:flex;align-items:center;justify-content:space-between;width:${isVert ? 'auto' : '100%'}">
+            <div style="width:68px;height:68px;border-radius:12px;background:#0D1117;border:1.5px solid #30363D;display:flex;align-items:center;justify-content:center">
+              ${_modSvgIcon(nd.icon || nd.title || '', borderCol === '#30363D' ? '#8B949E' : borderCol, 38)}
+            </div>
+            <div style="font-size:26px;font-weight:800;color:#8B949E;font-variant-numeric:tabular-nums">0${i + 1}</div>
+          </div>
+          <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:10px">
+            <div style="font-size:${isVert ? 38 : 44}px;font-weight:800;color:#F0F6FC;line-height:1.16;letter-spacing:-0.01em">
+              ${escHtml(nd.title || '')}
+            </div>
+            ${nd.sub ? `<div style="font-size:28px;font-weight:600;color:${isHighlighted ? borderCol : '#8B949E'};line-height:1.3">${escHtml(nd.sub)}</div>` : ''}
+            ${nd.metric ? `<div style="font-size:48px;font-weight:800;color:${borderCol};font-variant-numeric:tabular-nums">${escHtml(nd.metric)}</div>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    root.innerHTML = `
+      <div style="width:100%;height:100%;opacity:${pOut.toFixed(3)};position:relative">
+        ${headerHtml(kicker, title, subtitle, pHead)}
+        <svg class="layer-svg" viewBox="0 0 ${CANVAS_W} ${CANVAS_H}">${arrowsSvg}</svg>
+        ${cardsHtml}
+        ${calloutTag && allLitPhase ? `
+          <div style="position:absolute;right:${padX}px;bottom:44px;padding:10px 24px;border-radius:8px;background:#161B22;border:1.5px solid #F59E0B;font-size:28px;font-weight:800;color:#F59E0B">
+            ${escHtml(calloutTag)}
+          </div>
+        ` : ''}
+        ${sourceHtml(sourceTxt, pHead)}
+      </div>
+    `;
+  }
+
+  function renderRatioGrid(root, spec, t, dur) {
+    const isVert = CANVAS_H > CANVAS_W;
+    const pHead = easeOutCubic(clamp(t / 0.45, 0, 1));
+    const pFill = easeOutCubic(clamp((t - 0.20) / 0.88, 0, 1));
+    const pOut = t > dur - 0.24 ? clamp((dur - t) / 0.24, 0.25, 1) : 1;
+
+    const activeTarget = clamp(Number(spec.active_count || 0), 0, 100);
+    const litNow = Math.round(activeTarget * pFill);
+    const activeCol = resolveColor(spec.active_color || '#EF4444', '#EF4444');
+    const kicker = String(spec.kicker || 'TỶ TRỌNG THỰC CHỨNG').trim();
+    const title = String(spec.title || '').trim();
+    const subtitle = String(spec.subtitle || '').trim();
+    const calloutTag = String(spec.callout_tag || '').trim();
+    const sourceTxt = String(spec.source || spec.source_note || '').trim();
+
+    const padX = isVert ? 56 : 96;
+    const gridSize = isVert ? 680 : 620;
+    const gridLeft = isVert ? ((CANVAS_W - gridSize) / 2) : (padX + 40);
+    const gridTop = isVert ? 360 : 230;
+    const cellGap = 10;
+    const cellSz = (gridSize - cellGap * 9) / 10;
+
+    let cellsSvg = '';
+    for (let idx = 0; idx < 100; idx++) {
+      const r = Math.floor(idx / 10);
+      const c = idx % 10;
+      const cx = gridLeft + c * (cellSz + cellGap);
+      const cy = gridTop + r * (cellSz + cellGap);
+      const isLit = idx < litNow;
+      cellsSvg += `<rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${cellSz.toFixed(1)}" height="${cellSz.toFixed(1)}" rx="8"
+                         fill="${isLit ? activeCol : '#161B22'}" stroke="${isLit ? activeCol : '#30363D'}" stroke-width="1.5" />`;
+    }
+
+    root.innerHTML = `
+      <div style="width:100%;height:100%;opacity:${pOut.toFixed(3)};position:relative">
+        ${headerHtml(kicker, title, subtitle, pHead)}
+        <svg class="layer-svg" viewBox="0 0 ${CANVAS_W} ${CANVAS_H}">${cellsSvg}</svg>
+        <div style="
+          position:absolute;
+          left:${isVert ? padX : (gridLeft + gridSize + 84)}px;
+          right:${padX}px;
+          top:${isVert ? (gridTop + gridSize + 44) : (gridTop + 40)}px;
+          background:#161B22;border:1.5px solid #30363D;border-left:6px solid ${activeCol};border-radius:12px;
+          padding:42px 48px;
+        ">
+          <div style="font-size:${isVert ? 92 : 108}px;font-weight:800;color:${activeCol};line-height:1.0;font-variant-numeric:tabular-nums">
+            ${litNow}%
+          </div>
+          <div style="margin-top:16px;font-size:44px;font-weight:800;color:#F0F6FC;line-height:1.2">
+            ${escHtml(calloutTag || `${litNow} / 100 đơn vị`)}
+          </div>
+          ${subtitle ? `<div style="margin-top:12px;font-size:28px;font-weight:500;color:#8B949E;line-height:1.4">${escHtml(subtitle)}</div>` : ''}
+        </div>
+        ${sourceHtml(sourceTxt, pHead)}
+      </div>
+    `;
+  }
+
+  function renderVhsArchive(root, spec, t, dur) {
+    const isVert = CANVAS_H > CANVAS_W;
+    const pIn = easeOutCubic(clamp(t / 0.45, 0, 1));
+    const frameW = isVert ? 920 : 1040;
+    const frameH = isVert ? 690 : 780;
+    const mediaImg = String(spec.media_image || spec.bg_image || '').trim();
+    const yearTxt = String(spec.year || '1992').trim();
+    const srcTxt = String(spec.source || 'Tư liệu lưu trữ').trim();
+    const capTxt = String(spec.caption || spec.title || '').trim();
+    const blink = Math.floor(t * 2.2) % 2 === 0 ? 1.0 : 0.25;
+    const scanOff = ((t * 48) % 8).toFixed(1);
+    const kbScale = (1.02 + 0.04 * (t / Math.max(0.5, dur))).toFixed(4);
+    const tcSec = Math.floor(t);
+    const tcFrm = Math.floor((t - tcSec) * 30);
+    const tcStr = `00:00:${String(tcSec).padStart(2, '0')}:${String(tcFrm).padStart(2, '0')}`;
+
+    root.innerHTML = `
+      <div style="width:100%;height:100%;background:#07090D;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;opacity:${pIn.toFixed(3)}">
+        <!-- Top-left clean archival credit (PSMH discipline) -->
+        <div style="position:absolute;top:36px;left:52px;z-index:10;font-family:'JetBrains Mono',monospace;font-size:21px;font-weight:700;color:rgba(248,250,252,0.84);background:rgba(13,17,23,0.82);padding:8px 18px;border-radius:6px;border-left:4px solid #D99B26">
+          Nguồn: ${escHtml(srcTxt)}
+        </div>
+        <!-- 4:3 centered archival tape window (ZERO stretch, ZERO mirrored sidebars) -->
+        <div style="
+          width:${frameW}px;height:${frameH}px;background:#10141C;border-radius:8px;overflow:hidden;
+          position:relative;border:2px solid rgba(148,163,184,0.28);
+          box-shadow:0 24px 70px rgba(0,0,0,0.85);
+        ">
+          ${mediaImg
+            ? `<img src="${mediaImg}" style="width:100%;height:100%;object-fit:cover;filter:contrast(1.08) saturate(0.76) sepia(0.14);transform:scale(${kbScale})" />`
+            : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#94A3B8;font-size:36px;font-weight:700">${escHtml(capTxt || 'TƯ LIỆU LỊCH SỬ')}</div>`
+          }
+          <!-- Subtle VHS scanlines -->
+          <div style="
+            position:absolute;inset:0;pointer-events:none;
+            background:repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 2px, rgba(0,0,0,0.14) 2px, rgba(0,0,0,0.14) 5px);
+            background-position:0 ${scanOff}px;
+          "></div>
+          <!-- Vignette -->
+          <div style="position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 90px rgba(0,0,0,0.65)"></div>
+          <!-- VHS OSD: PLAY + Year -->
+          <div style="position:absolute;top:28px;left:34px;display:flex;align-items:center;gap:14px;font-family:'JetBrains Mono',monospace;font-size:30px;font-weight:800;color:#F8FAFC;text-shadow:0 2px 10px rgba(0,0,0,0.85)">
+            <span style="width:14px;height:14px;border-radius:50%;background:#EF4444;opacity:${blink};display:inline-block"></span>
+            <span>► PLAY</span>
+            <span style="color:#F59E0B;margin-left:10px">${escHtml(yearTxt)}</span>
+          </div>
+          <div style="position:absolute;bottom:24px;right:34px;font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:700;color:rgba(248,250,252,0.82);text-shadow:0 2px 8px rgba(0,0,0,0.9)">
+            SP &nbsp; ${tcStr}
+          </div>
+        </div>
+        ${capTxt ? `
+          <div style="margin-top:26px;font-size:${isVert ? 28 : 30}px;font-weight:700;color:#E2E8F0;max-width:${frameW}px;text-align:center;line-height:1.35">
+            ${escHtml(capTxt)}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  window.__DOC_RENDER__ = function(tSec, durationSec) {
+    if (!SCENE_CFG) return;
+    const root = document.getElementById('canvas-root');
+    const ltype = (SCENE_CFG.type || 'title_card').toLowerCase();
+    const spec = SCENE_CFG.spec || SCENE_CFG;
+    const dur = Math.max(0.5, Number(durationSec || SCENE_CFG.duration || 5.0));
+    const t = clamp(Number(tSec || 0), 0, dur);
+
+    if (!SCENE_CFG.transparent) {
+      const gridEl = document.getElementById('grid-overlay');
+      if (gridEl) {
+        gridEl.style.backgroundPosition = `${(t * 8).toFixed(1)}px ${(t * 5).toFixed(1)}px`;
+      }
+      const grainEl = document.getElementById('grain-overlay');
+      if (grainEl) {
+        const jx = Math.floor((t * 30) % 7) * 3;
+        const jy = Math.floor((t * 19) % 7) * 3;
+        grainEl.style.transform = `translate(${jx}px, ${jy}px)`;
+      }
+      if (spec.bg_image) {
+        const bgImg = document.getElementById('bg-media-img');
+        if (bgImg) {
+          bgImg.style.transform = _kenBurnsTransform(spec.bg_ken_burns || 'zoom_in', t / dur);
+        }
+      } else {
+        const stageEl = document.getElementById('stage');
+        if (stageEl) {
+          stageEl.style.background = '#0D1117';
+        }
+      }
+    }
+
+    if (ltype === 'chart') renderChart(root, spec, t, dur);
+    else if (ltype === 'chart_diverge') renderChartDiverge(root, spec, t, dur);
+    else if (ltype === 'press_highlight') renderPressHighlight(root, spec, t, dur);
+    else if (ltype === 'mechanism_flow') renderMechanismFlow(root, spec, t, dur);
+    else if (ltype === 'ratio_grid') renderRatioGrid(root, spec, t, dur);
+    else if (ltype === 'map' || ltype === 'geo_map') renderMap(root, spec, t, dur);
+    else if (ltype === 'flow') renderFlow(root, spec, t, dur);
+    else if (ltype === 'placeholder') renderPlaceholder(root, spec, t, dur);
+    else if (ltype === 'overlay_card') renderOverlayCard(root, spec, t, dur);
+    else if (ltype === 'dossier_card') renderDossierCard(root, spec, t, dur);
+    else if (ltype === 'vhs_archive') renderVhsArchive(root, spec, t, dur);
+    else renderTitleCard(root, spec, t, dur);
+  };
+})();
+</script>
+</body>
+</html>

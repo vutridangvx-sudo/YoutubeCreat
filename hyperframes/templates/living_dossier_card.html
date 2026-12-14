@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Regular.ttf") format("truetype");
+        font-weight: 400;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Bold.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-ExtraBold.ttf") format("truetype");
+        font-weight: 800;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-600.ttf") format("truetype");
+        font-weight: 600;
+        font-display: block;
+      }
+      :root {
+        /* Default: Editorial Paper (Economist / Vox / FT tactile print palette — zero AI neon) */
+        --bg: #f3eee4;
+        --bg-rule: rgba(24, 24, 27, 0.065);
+        --ink: #18181b;
+        --muted: #57534e;
+        --hairline: rgba(24, 24, 27, 0.16);
+        --accent: #b91c1c;
+        --accent-soft: rgba(185, 28, 28, 0.11);
+        --paper-card: #fcfaf5;
+        --paper-border: rgba(24, 24, 27, 0.14);
+        --shadow: 0 28px 54px rgba(24, 20, 14, 0.18), 0 4px 12px rgba(24, 20, 14, 0.08);
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body,
+      #root {
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: "BeVietnamPro", "Yu Gothic", "Meiryo", "Segoe UI", sans-serif;
+        color: var(--ink);
+      }
+      #root {
+        position: relative;
+      }
+      /* Subtle editorial paper grain + faint drafting lines (no glowing gradients) */
+      .paper-lines {
+        position: absolute;
+        inset: -32px;
+        background-image:
+          linear-gradient(var(--bg-rule) 1px, transparent 1px),
+          linear-gradient(90deg, var(--bg-rule) 1px, transparent 1px);
+        background-size: 96px 96px;
+      }
+      .top-mast {
+        position: absolute;
+        top: 52px;
+        left: 96px;
+        right: 96px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-bottom: 14px;
+        border-bottom: 2px solid var(--ink);
+        font-family: "IBMPlexMono", monospace;
+        font-size: 16px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .mast-badge {
+        color: var(--accent);
+        font-weight: 700;
+      }
+      .stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: grid;
+        grid-template-columns: 1.12fr 0.98fr;
+        gap: 72px;
+        align-items: center;
+        padding: 136px 96px 86px 96px;
+      }
+      .stage.vertical {
+        grid-template-columns: 1fr;
+        gap: 40px;
+        padding: 170px 60px 210px 60px;
+      }
+      .polaroid-wrap {
+        position: relative;
+      }
+      .polaroid {
+        position: relative;
+        background: var(--paper-card);
+        padding: 18px 18px 66px 18px;
+        border: 1px solid var(--paper-border);
+        border-radius: 2px;
+        box-shadow: var(--shadow);
+        transform-origin: center center;
+        overflow: hidden;
+      }
+      .photo-frame {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        background: #1c1917;
+        overflow: hidden;
+      }
+      .photo-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .light-sweep {
+        position: absolute;
+        top: -20%;
+        left: -60%;
+        width: 42%;
+        height: 140%;
+        background: linear-gradient(105deg, transparent 0%, rgba(255, 250, 240, 0.18) 50%, transparent 100%);
+        pointer-events: none;
+      }
+      .polaroid-caption {
+        position: absolute;
+        left: 22px;
+        right: 22px;
+        bottom: 18px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-family: "IBMPlexMono", monospace;
+        font-size: 16px;
+        font-weight: 600;
+        color: #292524;
+        letter-spacing: 0.05em;
+      }
+      .stamp {
+        position: absolute;
+        top: 26px;
+        right: 26px;
+        padding: 6px 16px;
+        border: 2.5px solid #b91c1c;
+        color: #b91c1c;
+        background: rgba(252, 250, 245, 0.92);
+        font-family: "IBMPlexMono", monospace;
+        font-size: 17px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        transform: rotate(-5deg);
+      }
+      .dossier-col {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+      .kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        font-family: "IBMPlexMono", monospace;
+        font-size: 18px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--accent);
+        font-weight: 700;
+      }
+      .kicker-bar {
+        width: 28px;
+        height: 3px;
+        background: var(--accent);
+      }
+      .headline {
+        font-size: 50px;
+        line-height: 1.16;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        color: var(--ink);
+      }
+      .highlight-wrap {
+        position: relative;
+        padding: 14px 20px;
+      }
+      .highlight-bg {
+        position: absolute;
+        inset: 0;
+        background: var(--accent-soft);
+        border-left: 4px solid var(--accent);
+        transform-origin: left center;
+        z-index: 0;
+      }
+      .highlight-text {
+        position: relative;
+        z-index: 1;
+        font-size: 27px;
+        line-height: 1.44;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .meta-strip {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+        padding-top: 22px;
+        border-top: 1px solid var(--hairline);
+      }
+      .meta-item {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .meta-lbl {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 15px;
+        color: var(--muted);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .meta-val {
+        font-size: 34px;
+        font-weight: 800;
+        color: var(--ink);
+        letter-spacing: -0.02em;
+      }
+      .meta-val.accent {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{DURATION}}"
+      data-width="{{WIDTH}}"
+      data-height="{{HEIGHT}}"
+    >
+      <div class="paper-lines" id="grid-bg"></div>
+      <div class="top-mast" data-readcheck="pass">
+        <span class="mast-badge" id="mast-left">EDITORIAL ARCHIVE</span>
+        <span id="mast-right">EXHIBIT // VERIFIED RECORD</span>
+      </div>
+      <div class="stage" id="stage">
+        <div class="polaroid-wrap">
+          <div class="polaroid" id="polaroid">
+            <div class="photo-frame">
+              <img id="photo-img" src="" alt="" />
+              <div class="light-sweep" id="light-sweep"></div>
+            </div>
+            <div class="polaroid-caption" data-readcheck="pass">
+              <span id="photo-ref">ARCHIVE // CASE FILE</span>
+              <span id="photo-year">1988</span>
+            </div>
+            <div class="stamp" id="stamp" data-readcheck="pass">VERIFIED</div>
+          </div>
+        </div>
+
+        <div class="dossier-col">
+          <div class="kicker" id="kicker">
+            <span class="kicker-bar"></span>
+            <span id="kicker-text">CASE DOSSIER</span>
+          </div>
+          <div class="headline" id="headline">Title</div>
+          <div class="highlight-wrap" id="hl-wrap">
+            <div class="highlight-bg" id="hl-bg"></div>
+            <div class="highlight-text" id="hl-text">Key analytical takeaway</div>
+          </div>
+          <div class="meta-strip" id="meta-strip">
+            <div class="meta-item">
+              <span class="meta-lbl" id="m1-lbl">METRIC</span>
+              <span class="meta-val accent" id="m1-val">50.3%</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-lbl" id="m2-lbl">SOURCE</span>
+              <span class="meta-val" id="m2-val">ARCHIVE</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      window.__timelines = window.__timelines || {};
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 4.0;
+      const W = Number("{{WIDTH}}") || 1920;
+      const H = Number("{{HEIGHT}}") || 1080;
+
+      if (H > W) {
+        document.getElementById("stage").classList.add("vertical");
+      }
+
+      const imgSrc = props.image_data_uri || props.image_url || "";
+      if (imgSrc) {
+        document.getElementById("photo-img").src = imgSrc;
+      }
+
+      document.getElementById("photo-ref").textContent = String(props.photo_ref || "DOSSIER // EXHIBIT A");
+      document.getElementById("photo-year").textContent = String(props.year || "");
+      const stampEl = document.getElementById("stamp");
+      stampEl.textContent = String(props.stamp || "ARCHIVE");
+      if (!stampEl.textContent.trim()) stampEl.style.display = "none";
+
+      document.getElementById("mast-left").textContent = String(props.kicker || "EVIDENCE FILE");
+      document.getElementById("mast-right").textContent = String(props.photo_ref || "ARCHIVE RECORD");
+      document.getElementById("kicker-text").textContent = String(props.kicker || "EVIDENCE FILE");
+      document.getElementById("headline").textContent = String(props.headline || props.title || "");
+      const hlText = String(props.highlight || props.subtext || "");
+      document.getElementById("hl-text").textContent = hlText;
+      if (!hlText.trim()) document.getElementById("hl-wrap").style.display = "none";
+
+      document.getElementById("m1-lbl").textContent = String(props.metric_label || "KEY FIGURE");
+      document.getElementById("m1-val").textContent = String(props.metric_value || "—");
+      document.getElementById("m2-lbl").textContent = String(props.source_label || "RECORD");
+      document.getElementById("m2-val").textContent = String(props.source_value || "PRIMARY");
+
+      const tl = gsap.timeline({ paused: true });
+      tl.from("#polaroid", { y: 56, rotation: -3.5, opacity: 0, duration: 0.62, ease: "power3.out" }, 0.05);
+      tl.to("#polaroid", { rotation: -1.1, duration: Math.max(1.2, dur - 0.5), ease: "none" }, 0.4);
+      tl.to("#grid-bg", { x: -18, y: -12, duration: dur, ease: "none" }, 0);
+      tl.from("#kicker", { x: 24, opacity: 0, duration: 0.38, ease: "power3.out" }, 0.16);
+      tl.from("#headline", { y: 24, opacity: 0, duration: 0.48, ease: "power3.out" }, 0.26);
+      tl.from("#hl-bg", { scaleX: 0, duration: 0.55, ease: "power3.out" }, 0.48);
+      tl.from("#hl-text", { opacity: 0, duration: 0.38, ease: "power2.out" }, 0.58);
+      tl.from("#meta-strip", { y: 18, opacity: 0, duration: 0.42, ease: "power3.out" }, 0.74);
+      tl.from("#stamp", { scale: 1.9, opacity: 0, rotation: -14, duration: 0.3, ease: "back.out(1.6)" }, 0.88);
+      tl.to("#light-sweep", { x: "290%", duration: 1.05, ease: "power2.inOut" }, 1.1);
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

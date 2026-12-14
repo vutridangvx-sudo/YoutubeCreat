@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "status": "REFERENCE_BLOCKED",
+  "scope": "video",
+  "reference_url": "https://www.youtube.com/watch?v=Q0Q_LA0QQOE",
+  "coverage": {
+    "observed_s": 0,
+    "total_s": null,
+    "shot_count": 0,
+    "unobserved": "all"
+  },
+  "statistics": {
+    "median_shot_s": null,
+    "visual_type_share": null
+  },
+  "palette": {
+    "status": "unknown",
+    "colors": []
+  },
+  "typography": {
+    "status": "unknown",
+    "fonts": []
+  },
+  "rules": [],
+  "rule_format": {
+    "id": "R001",
+    "category": "pacing|graphics|footage|color|typography|audio",
+    "status": "observed|hypothesis|proposed",
+    "rule": "",
+    "evidence": [
+      {
+        "start_s": null,
+        "end_s": null,
+        "observation": ""
+      }
+    ],
+    "confidence": null
+  },
+  "blockers": [
+    "Reference not visually inspected"
+  ]
+}

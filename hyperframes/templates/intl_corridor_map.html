@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Bold.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "InterTight";
+        src: url("assets/fonts/InterTight-700.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-600.ttf") format("truetype");
+        font-weight: 600;
+        font-display: block;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+        background: #141413;
+        color: #ede9df;
+        font-family: "Noto Sans JP", "InterTight", "BeVietnamPro", sans-serif;
+      }
+      #root {
+        position: relative;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        padding: 72px 96px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .stage.vertical {
+        padding: 160px 56px 240px 56px;
+      }
+      .kicker {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 19px;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: #d8a23a;
+        margin-bottom: 10px;
+      }
+      .title {
+        font-size: 48px;
+        font-weight: 700;
+        line-height: 1.2;
+      }
+      .stage.vertical .title {
+        font-size: 40px;
+      }
+      .subtitle {
+        font-size: 23px;
+        color: #b4aea3;
+        margin-top: 8px;
+        line-height: 1.32;
+      }
+      .map-frame {
+        flex: 1;
+        margin: 26px 0;
+        background: #0e1b24;
+        border: 1px solid #2c353d;
+        border-radius: 6px;
+        padding: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      svg.corridor {
+        width: 100%;
+        height: 100%;
+      }
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        font-family: "IBMPlexMono", monospace;
+        font-size: 17px;
+        color: #9e988c;
+        border-top: 1px solid #2e2c27;
+        padding-top: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{DURATION}}"
+      data-width="{{WIDTH}}"
+      data-height="{{HEIGHT}}"
+    >
+      <div id="stage-clip" class="clip stage" data-start="0" data-duration="{{DURATION}}" data-track-index="0">
+        <div id="hdr">
+          <div id="kicker" class="kicker">INTERNATIONAL CORRIDOR MAP</div>
+          <div id="title" class="title">Global Trade Chokepoint Analysis</div>
+          <div id="subtitle" class="subtitle">International Standard Cartography (Non-VN Markets)</div>
+        </div>
+
+        <div id="map-frame" class="map-frame">
+          <svg id="corridor-svg" class="corridor" viewBox="0 0 1200 520" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="0" y="0" width="1200" height="520" fill="#0e1b24" rx="4" />
+
+            <g id="map-camera">
+              <!-- Bathymetry coastal shelf contours -->
+              <path d="M75 118 L322 86 L402 188 L305 270 L108 238 Z" fill="#172e3b" opacity="0.72" />
+              <path d="M396 194 L648 152 L784 246 L690 374 L446 344 Z" fill="#172e3b" opacity="0.72" />
+              <path d="M792 138 L1100 105 L1154 278 L966 356 L816 286 Z" fill="#172e3b" opacity="0.72" />
+
+              <!-- Subtle nautical graticule -->
+              <g stroke="#213c4b" stroke-width="1" opacity="0.75">
+                <line x1="0" y1="130" x2="1200" y2="130" />
+                <line x1="0" y1="260" x2="1200" y2="260" />
+                <line x1="0" y1="390" x2="1200" y2="390" />
+                <line x1="240" y1="0" x2="240" y2="520" />
+                <line x1="480" y1="0" x2="480" y2="520" />
+                <line x1="720" y1="0" x2="720" y2="520" />
+                <line x1="960" y1="0" x2="960" y2="520" />
+              </g>
+              <g font-family="IBMPlexMono, monospace" font-size="11" fill="#527487" data-readcheck="pass">
+                <text x="24" y="124">40°N</text>
+                <text x="24" y="254">20°N</text>
+                <text x="24" y="384">0°EQ</text>
+                <text x="246" y="42">030°E</text>
+                <text x="726" y="42">090°E</text>
+              </g>
+
+              <!-- Stylized matte regional landmass polygons with low-sun warm directional rim (zero national borders) -->
+              <path d="M90 130 L310 100 L385 190 L295 255 L125 225 Z" fill="#24221e" stroke="#474136" stroke-width="1.8" />
+              <path d="M415 205 L635 168 L765 250 L680 355 L465 330 Z" fill="#24221e" stroke="#474136" stroke-width="1.8" />
+              <path d="M810 150 L1085 120 L1135 270 L965 335 L835 275 Z" fill="#24221e" stroke="#474136" stroke-width="1.8" />
+
+              <!-- Dashed schematic guide -->
+              <path
+                id="route-guide"
+                d="M1030 220 C 890 385, 730 410, 600 335 C 455 255, 330 245, 215 170"
+                stroke="#354854"
+                stroke-width="3"
+                stroke-dasharray="8 9"
+              />
+              <!-- Dark protective casing under glowing amber corridor -->
+              <path
+                id="route-casing"
+                d="M1030 220 C 890 385, 730 410, 600 335 C 455 255, 330 245, 215 170"
+                stroke="#0a0b0d"
+                stroke-width="12"
+                stroke-linecap="round"
+              />
+              <path
+                id="route-live"
+                d="M1030 220 C 890 385, 730 410, 600 335 C 455 255, 330 245, 215 170"
+                stroke="#d8a23a"
+                stroke-width="5.5"
+                stroke-linecap="round"
+              />
+
+              <!-- Travelling ignition head -->
+              <g id="ignite-head" opacity="0">
+                <circle cx="1030" cy="220" r="14" fill="#d8a23a" opacity="0.28" />
+                <circle cx="1030" cy="220" r="6" fill="#f7f2e7" />
+              </g>
+
+              <!-- Directional lane traffic glyphs -->
+              <g id="traffic-layer" opacity="0">
+                <polygon id="ship-0" points="-7,-5 9,0 -7,5 -3,0" fill="#f4e6cf" />
+                <polygon id="ship-1" points="-7,-5 9,0 -7,5 -3,0" fill="#f4e6cf" />
+                <polygon id="ship-2" points="-7,-5 9,0 -7,5 -3,0" fill="#f4e6cf" />
+              </g>
+
+              <!-- Center-out chokepoint measurement ruler -->
+              <g id="ruler-group">
+                <line id="ruler-span" x1="600" y1="428" x2="600" y2="428" stroke="#ede9df" stroke-width="1.8" />
+                <line id="ruler-tick-l" x1="510" y1="418" x2="510" y2="438" stroke="#ede9df" stroke-width="2" opacity="0" />
+                <line id="ruler-tick-r" x1="690" y1="418" x2="690" y2="438" stroke="#ede9df" stroke-width="2" opacity="0" />
+                <g id="ruler-badge-g" opacity="0">
+                  <rect x="524" y="440" width="152" height="28" rx="3" fill="#141413" stroke="#d8a23a" stroke-width="1.2" />
+                  <text id="ruler-badge" x="600" y="459" text-anchor="middle" font-family="IBMPlexMono, Noto Sans JP, monospace" font-size="14" fill="#ede9df">CHOKEPOINT SPAN</text>
+                </g>
+              </g>
+
+              <g id="node-origin">
+                <circle cx="1030" cy="220" r="10" fill="#d8a23a" stroke="#0a0b0d" stroke-width="2.5" />
+                <text id="lbl-origin" x="975" y="190" fill="#ede9df" font-family="IBMPlexMono, Noto Sans JP" font-size="21">TOKYO</text>
+              </g>
+              <g id="node-mid">
+                <circle cx="600" cy="335" r="11" fill="#c84b31" stroke="#0a0b0d" stroke-width="2.5" />
+                <text id="lbl-mid" x="530" y="378" fill="#ede9df" font-family="IBMPlexMono, Noto Sans JP" font-size="21">CHOKEPOINT</text>
+              </g>
+              <g id="node-dest">
+                <circle cx="215" cy="170" r="10" fill="#1f6f64" stroke="#0a0b0d" stroke-width="2.5" />
+                <text id="lbl-dest" x="145" y="142" fill="#ede9df" font-family="IBMPlexMono, Noto Sans JP" font-size="21">EU HUB</text>
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <div class="footer" data-readcheck="pass">
+          <span id="foot-left">SCHEMATIC CORRIDOR FLOW</span>
+          <span id="foot-right">HYPERFRAMES INTERNATIONAL ENGINE</span>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 4.0;
+      const W = Number("{{WIDTH}}") || 1920;
+      const H = Number("{{HEIGHT}}") || 1080;
+
+      if (H > W) {
+        document.getElementById("stage-clip").classList.add("vertical");
+      }
+
+      document.getElementById("kicker").textContent = String(props.kicker || "GEOPOLITICAL CORRIDOR");
+      document.getElementById("title").textContent = String(props.title || props.headline || "Trade Corridor Shift");
+      const subEl = document.getElementById("subtitle");
+      subEl.textContent = String(props.subtitle || "");
+      if (!subEl.textContent.trim()) subEl.style.display = "none";
+
+      document.getElementById("lbl-origin").textContent = String(props.origin_label || "ORIGIN");
+      document.getElementById("lbl-mid").textContent = String(props.mid_label || "CHOKEPOINT");
+      document.getElementById("lbl-dest").textContent = String(props.dest_label || "DESTINATION");
+      document.getElementById("foot-left").textContent = String(props.source || "INTERNATIONAL DATA");
+      document.getElementById("foot-right").textContent = String(props.metric_tag || "");
+      document.getElementById("ruler-badge").textContent = String(props.distance_label || props.metric_tag || "CHOKEPOINT SPAN");
+
+      const route = document.getElementById("route-live");
+      const casing = document.getElementById("route-casing");
+      const len = route.getTotalLength();
+      gsap.set([route, casing], { strokeDasharray: len, strokeDashoffset: len });
+
+      // Monotone cubic camera push toward the chokepoint (zero overshoot)
+      const camZoomFn = MotionMath.monotone([
+        [0, 1.0],
+        [dur * 0.45, 1.038],
+        [dur, 1.065],
+      ]);
+      const camXFn = MotionMath.monotone([
+        [0, 0],
+        [dur, -14],
+      ]);
+      const camYFn = MotionMath.monotone([
+        [0, 0],
+        [dur, -12],
+      ]);
+      const mapCam = document.getElementById("map-camera");
+      const ignHead = document.getElementById("ignite-head");
+
+      const flowCount = Math.max(1, Math.min(3, Number(props.flow_count !== undefined ? props.flow_count : 3)));
+      const ships = [0, 1, 2].map((i) => document.getElementById("ship-" + i));
+      ships.forEach((s, i) => {
+        if (i >= flowCount) s.style.display = "none";
+      });
+
+      MotionMath.emitEvent(0.50, "line_draw", { gain: 0.44, pan: 0.25 });
+      MotionMath.emitEvent(1.22, "map_ping", { gain: 0.48, pan: 0.0 });
+      MotionMath.emitEvent(1.65, "ruler_snap", { gain: 0.40, pan: -0.1 });
+
+      const tl = gsap.timeline({ paused: true });
+      tl.from("#hdr", { y: 24, opacity: 0, duration: 0.45, ease: "power3.out" }, 0.05);
+      tl.from("#map-frame", { y: 18, opacity: 0, duration: 0.45, ease: "power3.out" }, 0.2);
+
+      // Continuous monotone camera motion across whole duration
+      const camState = { t: 0 };
+      tl.to(
+        camState,
+        {
+          t: dur,
+          duration: dur,
+          ease: "none",
+          onUpdate: () => {
+            const z = camZoomFn(camState.t);
+            const tx = camXFn(camState.t);
+            const ty = camYFn(camState.t);
+            mapCam.setAttribute("transform", `translate(${tx.toFixed(2)} ${ty.toFixed(2)}) translate(600 280) scale(${z.toFixed(4)}) translate(-600 -280)`);
+          },
+        },
+        0
+      );
+
+      // Cased route draw-on with travelling ignition head
+      const drawState = { p: 0 };
+      tl.set("#ignite-head", { opacity: 1 }, 0.50);
+      tl.to(
+        drawState,
+        {
+          p: 1,
+          duration: 1.65,
+          ease: "power2.inOut",
+          onUpdate: () => {
+            const off = len * (1 - drawState.p);
+            route.style.strokeDashoffset = String(off);
+            casing.style.strokeDashoffset = String(off);
+            const pt = route.getPointAtLength(len * drawState.p);
+            ignHead.setAttribute("transform", `translate(${(pt.x - 1030).toFixed(1)}, ${(pt.y - 220).toFixed(1)})`);
+          },
+        },
+        0.50
+      );
+      tl.to("#ignite-head", { opacity: 0, duration: 0.18 }, 1.96);
+
+      // Center-out measurement ruler
+      const rulerState = { w: 0 };
+      tl.to(
+        rulerState,
+        {
+          w: 90,
+          duration: 0.36,
+          ease: "power3.out",
+          onUpdate: () => {
+            const span = document.getElementById("ruler-span");
+            span.setAttribute("x1", (600 - rulerState.w).toFixed(1));
+            span.setAttribute("x2", (600 + rulerState.w).toFixed(1));
+          },
+        },
+        1.50
+      );
+      tl.to(["#ruler-tick-l", "#ruler-tick-r"], { opacity: 1, duration: 0.14 }, 1.68);
+      tl.to("#ruler-badge-g", { opacity: 1, duration: 0.26, ease: "power2.out" }, 1.76);
+
+      // Node arrivals + post-ignition vessel traffic
+      tl.from("#node-mid", { scale: 0.6, opacity: 0, transformOrigin: "600px 335px", duration: 0.35, ease: "power3.out" }, 1.22);
+      tl.from("#node-dest", { scale: 0.6, opacity: 0, transformOrigin: "215px 170px", duration: 0.35, ease: "power3.out" }, 2.02);
+
+      const trafficState = { u: 0 };
+      tl.to("#traffic-layer", { opacity: 0.92, duration: 0.25 }, 1.35);
+      tl.to(
+        trafficState,
+        {
+          u: 1,
+          duration: Math.max(1.0, dur - 1.35),
+          ease: "none",
+          onUpdate: () => {
+            ships.forEach((s, idx) => {
+              if (idx >= flowCount) return;
+              const frac = (trafficState.u * 0.72 + idx * 0.28) % 1.0;
+              const d0 = Math.max(2, Math.min(len - 2, frac * len));
+              const p0 = route.getPointAtLength(d0);
+              const p1 = route.getPointAtLength(Math.min(len, d0 + 4));
+              const ang = (Math.atan2(p1.y - p0.y, p1.x - p0.x) * 180) / Math.PI;
+              s.setAttribute("transform", `translate(${p0.x.toFixed(1)}, ${p0.y.toFixed(1)}) rotate(${ang.toFixed(1)})`);
+            });
+          },
+        },
+        1.35
+      );
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

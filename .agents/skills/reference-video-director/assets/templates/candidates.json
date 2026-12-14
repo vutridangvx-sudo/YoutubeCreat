@@ -1,0 +1,25 @@
+{
+  "candidates": [
+    {
+      "shot_id": "S001",
+      "asset_url": "",
+      "creator": "",
+      "query": "",
+      "source_in_s": null,
+      "source_out_s": null,
+      "viewed_ranges": [],
+      "visual_evidence": "",
+      "score": {
+        "subject": 0,
+        "action": 0,
+        "context": 0,
+        "visual_job": 0,
+        "technical": 0,
+        "continuity": 0
+      },
+      "rights_status": "UNKNOWN",
+      "decision": "REJECT",
+      "reason": "unverified"
+    }
+  ]
+}

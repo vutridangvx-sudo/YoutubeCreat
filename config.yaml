@@ -1,0 +1,52 @@
+# Cấu hình Pipeline Dựng Video Tự Động 4 Lớp Dark-Mode — Góc Nhìn Của Vũ
+project:
+  name: "GocNhinVu_Vinaxuki_Vs_VinFast"
+  channel_id: "goc_nhin_vu"
+  channel_name: "Góc Nhìn Của Vũ"
+  brand_tag: "@GocNhinCuaVu"
+
+input:
+  voiceover: "input/voiceover.wav"
+  subtitles: "input/subtitles.srt"
+  script_md: "input/script_vinaxuki_vinfast.md"
+
+assets:
+  broll_dir: "assets/broll"
+  bgm: "assets/bgm.mp3"
+  fonts_dir: "assets/fonts"
+  sfx_dir: "assets/sfx"
+
+output:
+  dir: "output"
+  final_mp4: "output/vinaxuki_vinfast_final.mp4"
+  preview_mp4: "output/vinaxuki_vinfast_preview_act1_720p.mp4"
+  manifest: "storyboard_manifest.json"
+  missing_checklist: "output/missing_assets_checklist.md"
+  qa_report: "output/qa_report.json"
+
+video:
+  width: 1920
+  height: 1080
+  preview_width: 1280
+  preview_height: 720
+  fps: 30
+  pix_fmt: "yuv420p"
+  encoder: "auto"
+  nvenc_preset: "p5"
+  nvenc_cq: 19
+  cpu_crf: 18
+  xfade_sec: 0.35
+  safe_margin_pct: 5
+
+audio:
+  target_lufs: -14.0
+  bgm_target_lufs: -26.0
+  ducking_db: -25.0
+  bgm_mood: "editorial"
+
+tts:
+  bootstrap_engine: "vieneu"
+  edge_voice: "vi-VN-NamMinhNeural"
+  studio_engine: "vieneu"
+  vieneu_voice: "Thanh Bình"
+  vieneu_speed: 0.98

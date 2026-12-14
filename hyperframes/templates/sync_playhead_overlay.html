@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Regular.ttf") format("truetype");
+        font-weight: 400;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-Bold.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BeVietnamPro";
+        src: url("assets/fonts/BeVietnamPro-ExtraBold.ttf") format("truetype");
+        font-weight: 800;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "InterTight";
+        src: url("assets/fonts/InterTight-700.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-600.ttf") format("truetype");
+        font-weight: 600;
+        font-display: block;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        background: transparent;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        width: {{WIDTH}}px;
+        height: {{HEIGHT}}px;
+        display: flex;
+        padding: 72px 88px;
+        align-items: flex-start;
+        justify-content: flex-start;
+      }
+      .stage.pos-top_right {
+        align-items: flex-start;
+        justify-content: flex-end;
+      }
+      .stage.pos-bottom_safe {
+        align-items: flex-end;
+        justify-content: flex-start;
+        padding-bottom: 260px;
+      }
+      .stage.pos-center {
+        align-items: center;
+        justify-content: center;
+      }
+      .stage.vertical {
+        padding: 190px 64px 280px 64px;
+        align-items: flex-start;
+        justify-content: center;
+      }
+      .slate {
+        width: 780px;
+        max-width: 100%;
+        background: rgba(20, 20, 19, 0.9);
+        border: 1.5px solid #33312c;
+        border-left: 5px solid #d8a23a;
+        border-radius: 6px;
+        padding: 28px 34px;
+        color: #ede9df;
+        font-family: "BeVietnamPro", "Noto Sans JP", "InterTight", sans-serif;
+        box-shadow: 0 24px 48px rgba(0, 0, 0, 0.42);
+      }
+      .slate.theme-editorial_print {
+        background: rgba(244, 239, 230, 0.95);
+        border-color: rgba(24, 24, 27, 0.2);
+        border-left-color: #1d4e89;
+        color: #18181b;
+      }
+      .hdr-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 12px;
+      }
+      .kicker {
+        font-family: "IBMPlexMono", "Noto Sans JP", monospace;
+        font-size: 17px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #d8a23a;
+      }
+      .theme-editorial_print .kicker {
+        color: #1d4e89;
+      }
+      .sync-clock {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: #ede9df;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        padding: 4px 12px;
+        border-radius: 3px;
+        white-space: nowrap;
+      }
+      .theme-editorial_print .sync-clock {
+        color: #18181b;
+        background: rgba(24, 24, 27, 0.07);
+        border-color: rgba(24, 24, 27, 0.18);
+      }
+      .headline {
+        font-size: 32px;
+        font-weight: 800;
+        line-height: 1.24;
+        margin-bottom: 14px;
+      }
+      .metric-strip {
+        display: flex;
+        align-items: baseline;
+        gap: 18px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+      }
+      .metric-val {
+        font-family: "IBMPlexMono", monospace;
+        font-size: 52px;
+        font-weight: 700;
+        line-height: 1.05;
+        color: #d8a23a;
+      }
+      .theme-editorial_print .metric-val {
+        color: #1d4e89;
+      }
+      .sublabel {
+        font-size: 20px;
+        line-height: 1.32;
+        opacity: 0.84;
+      }
+      .chart-wrap {
+        width: 100%;
+        padding-top: 10px;
+        border-top: 1px solid rgba(237, 233, 223, 0.14);
+      }
+      .theme-editorial_print .chart-wrap {
+        border-top-color: rgba(24, 24, 27, 0.14);
+      }
+      svg.playhead-svg {
+        width: 100%;
+        height: 210px;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{DURATION}}"
+      data-width="{{WIDTH}}"
+      data-height="{{HEIGHT}}"
+    >
+      <div id="stage-clip" class="clip stage" data-start="0" data-duration="{{DURATION}}" data-track-index="0">
+        <div id="slate" class="slate">
+          <div class="hdr-row">
+            <span id="sp-kicker" class="kicker">TIME-SYNC TRAJECTORY</span>
+            <span id="sp-clock" class="sync-clock" data-readcheck="pass">SYNC // 00</span>
+          </div>
+          <div id="sp-headline" class="headline">Key Inflection Point</div>
+          <div class="metric-strip">
+            <span id="sp-metric" class="metric-val">+0%</span>
+            <span id="sp-sublabel" class="sublabel">verified timeline shift</span>
+          </div>
+          <div class="chart-wrap">
+            <svg id="playhead-svg" class="playhead-svg" viewBox="0 0 700 210" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <clipPath id="curveClip">
+                  <rect id="curve-clip-rect" x="0" y="0" width="0" height="210" />
+                </clipPath>
+              </defs>
+              <g id="grid-lines"></g>
+              <rect id="event-band" x="280" y="18" width="140" height="148" fill="#d8a23a" opacity="0.10" />
+              <text id="band-label" x="350" y="34" text-anchor="middle" font-family="IBMPlexMono, Noto Sans JP, monospace" font-size="13" fill="#d8a23a" data-readcheck="pass"></text>
+              <path id="curve-path" stroke="#d8a23a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#curveClip)" />
+              <line id="playhead-line" x1="48" y1="18" x2="48" y2="168" stroke="#ede9df" stroke-width="2" stroke-dasharray="4 4" />
+              <circle id="playhead-dot" cx="48" cy="120" r="7" fill="#d8a23a" stroke="#141413" stroke-width="2" />
+              <g id="x-labels"></g>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 4.0;
+      const W = Number("{{WIDTH}}") || 1920;
+      const H = Number("{{HEIGHT}}") || 1080;
+
+      const stage = document.getElementById("stage-clip");
+      const slate = document.getElementById("slate");
+      const pos = String(props.position || "top_left").toLowerCase();
+      if (H > W) {
+        stage.classList.add("vertical");
+      } else if (["top_right", "bottom_safe", "center"].includes(pos)) {
+        stage.classList.add("pos-" + pos);
+      }
+
+      const palette = String(props.palette || props.theme || "tactile_doc_dark").toLowerCase();
+      const isLight = palette === "editorial_print" || palette === "editorial_light";
+      if (isLight) slate.classList.add("theme-editorial_print");
+
+      const isCrisis = Boolean(props.is_crisis);
+      const accent = props.accent_color || (isLight ? "#1d4e89" : "#d8a23a");
+      const inflectionAccent = isCrisis ? "#c84b31" : accent;
+
+      if (props.transparent === false) {
+        const bgHex = isLight ? "#f4efe6" : "#141413";
+        document.documentElement.style.background = bgHex;
+        document.body.style.background = bgHex;
+      }
+
+      slate.style.borderLeftColor = accent;
+      document.getElementById("sp-kicker").style.color = accent;
+      document.getElementById("sp-metric").style.color = inflectionAccent;
+
+      document.getElementById("sp-kicker").textContent = String(props.kicker || props.label || "SYNC PLAYHEAD");
+      document.getElementById("sp-headline").textContent = String(props.headline || props.title || "Structural Inflection");
+      const subEl = document.getElementById("sp-sublabel");
+      subEl.textContent = String(props.sublabel || props.subtext || "");
+      if (!subEl.textContent.trim()) subEl.style.display = "none";
+
+      const rawPoints = Array.isArray(props.points) && props.points.length >= 2
+        ? props.points
+        : [
+            { label: "2020", value: 18 },
+            { label: "2022", value: 34 },
+            { label: "2024", value: 62, focus: true },
+            { label: "2025", value: 49 },
+          ];
+      const pts = rawPoints.slice(0, 8).map((p, idx) => ({
+        label: String(p.label !== undefined ? p.label : (p.x !== undefined ? p.x : "T" + idx)),
+        value: Number(p.value !== undefined ? p.value : (p.y !== undefined ? p.y : 0)),
+        focus: Boolean(p.focus),
+      }));
+
+      const padL = 48, padR = 36, padT = 28, padB = 42;
+      const plotW = 700 - padL - padR;
+      const plotH = 210 - padT - padB;
+      const maxV = Math.max(10, Math.ceil(Math.max(...pts.map(p => p.value)) * 1.15));
+      const minV = 0;
+
+      const xAt = (i) => padL + (i / Math.max(1, pts.length - 1)) * plotW;
+      const yAt = (v) => padT + (1 - (v - minV) / (maxV - minV)) * plotH;
+
+      const NS = "http://www.w3.org/2000/svg";
+      const gridG = document.getElementById("grid-lines");
+      for (let g = 0; g <= 3; g++) {
+        const y = padT + (plotH * g) / 3;
+        const ln = document.createElementNS(NS, "line");
+        ln.setAttribute("x1", String(padL));
+        ln.setAttribute("x2", String(700 - padR));
+        ln.setAttribute("y1", String(y));
+        ln.setAttribute("y2", String(y));
+        ln.setAttribute("stroke", isLight ? "rgba(24,24,27,0.12)" : "rgba(237,233,223,0.12)");
+        ln.setAttribute("stroke-width", g === 3 ? "1.5" : "1");
+        gridG.appendChild(ln);
+      }
+
+      const xKeys = pts.map((p, i) => [i / Math.max(1, pts.length - 1), yAt(p.value)]);
+      const monoY = MotionMath.monotone(xKeys);
+
+      // Build smooth monotone SVG path across 60 samples (zero overshoot)
+      const samples = 60;
+      const pathParts = [];
+      for (let s = 0; s <= samples; s++) {
+        const u = s / samples;
+        const px = padL + u * plotW;
+        const py = monoY(u);
+        pathParts.push((s === 0 ? "M " : "L ") + px.toFixed(1) + " " + py.toFixed(1));
+      }
+      const curveEl = document.getElementById("curve-path");
+      curveEl.setAttribute("d", pathParts.join(" "));
+      curveEl.setAttribute("stroke", accent);
+
+      const xLabG = document.getElementById("x-labels");
+      pts.forEach((p, i) => {
+        const t = document.createElementNS(NS, "text");
+        t.setAttribute("x", String(xAt(i)));
+        t.setAttribute("y", "194");
+        t.setAttribute("text-anchor", "middle");
+        t.setAttribute("font-family", "IBMPlexMono, Noto Sans JP, monospace");
+        t.setAttribute("font-size", "14");
+        t.setAttribute("fill", isLight ? "#57534e" : "#a8a298");
+        t.setAttribute("data-readcheck", "pass");
+        t.textContent = p.label;
+        xLabG.appendChild(t);
+      });
+
+      const focusIdx = pts.findIndex(p => p.focus) >= 0 ? pts.findIndex(p => p.focus) : pts.length - 1;
+      const focusU = focusIdx / Math.max(1, pts.length - 1);
+
+      const bandEl = document.getElementById("event-band");
+      const bandLabelEl = document.getElementById("band-label");
+      const bandStartU = Math.max(0, focusU - 0.14);
+      const bandEndU = Math.min(1, focusU + 0.14);
+      bandEl.setAttribute("x", String(padL + bandStartU * plotW));
+      bandEl.setAttribute("width", String(Math.max(36, (bandEndU - bandStartU) * plotW)));
+      bandEl.setAttribute("fill", inflectionAccent);
+      bandLabelEl.setAttribute("x", String(padL + ((bandStartU + bandEndU) * 0.5) * plotW));
+      bandLabelEl.setAttribute("fill", inflectionAccent);
+      bandLabelEl.textContent = String(props.band_label || "");
+      if (!bandLabelEl.textContent.trim()) {
+        bandEl.style.display = "none";
+        bandLabelEl.style.display = "none";
+      }
+
+      const phLine = document.getElementById("playhead-line");
+      const phDot = document.getElementById("playhead-dot");
+      phLine.setAttribute("stroke", isLight ? "#18181b" : "#ede9df");
+      phDot.setAttribute("fill", inflectionAccent);
+      phDot.setAttribute("stroke", isLight ? "#f4efe6" : "#141413");
+
+      const clockPrefix = String(props.clock_prefix || "SYNC");
+      const clockEl = document.getElementById("sp-clock");
+      const metricEl = document.getElementById("sp-metric");
+      const metricFinal = String(props.metric_value || props.metric || (pts[focusIdx].value + String(props.suffix || "%")));
+      metricEl.textContent = metricFinal;
+
+      const updatePlayhead = (u) => {
+        const clampedU = MotionMath.clamp(u, 0, 1);
+        const px = padL + clampedU * plotW;
+        const py = monoY(clampedU);
+        phLine.setAttribute("x1", px.toFixed(1));
+        phLine.setAttribute("x2", px.toFixed(1));
+        phDot.setAttribute("cx", px.toFixed(1));
+        phDot.setAttribute("cy", py.toFixed(1));
+        const clipRect = document.getElementById("curve-clip-rect");
+        clipRect.setAttribute("width", String(px + 2));
+        const ptIdx = Math.min(pts.length - 1, Math.round(clampedU * (pts.length - 1)));
+        clockEl.textContent = `${clockPrefix} // ${pts[ptIdx].label}`;
+      };
+      updatePlayhead(0);
+
+      MotionMath.emitEvent(0.15, "line_draw", { gain: 0.40, pan: -0.1 });
+      MotionMath.emitEvent(0.45, "playhead_tick", { gain: 0.36, pan: 0.0 });
+      MotionMath.emitEvent(0.85, "playhead_tick", { gain: 0.36, pan: 0.1 });
+      MotionMath.emitEvent(1.25, "pop_metric", { gain: 0.45, pan: 0.15 });
+
+      const tl = gsap.timeline({ paused: true });
+      const enterX = pos === "top_right" ? 42 : -42;
+      tl.from("#slate", { x: enterX, opacity: 0, duration: 0.40, ease: "power3.out" }, 0.06);
+      tl.from("#sp-metric", { y: 12, opacity: 0, duration: 0.36, ease: "power3.out" }, 0.24);
+      const phState = { u: 0 };
+      const sweepDur = Math.max(1.2, Math.min(2.2, dur * 0.52));
+      tl.to(
+        phState,
+        {
+          u: 1.0,
+          duration: sweepDur,
+          ease: "power2.inOut",
+          onUpdate: () => updatePlayhead(phState.u),
+        },
+        0.28
+      );
+      if (focusU < 0.96) {
+        tl.to(
+          phState,
+          {
+            u: focusU,
+            duration: 0.42,
+            ease: "power3.out",
+            onUpdate: () => updatePlayhead(phState.u),
+          },
+          0.28 + sweepDur + 0.08
+        );
+      }
+
+      if (props.transparent !== false && dur >= 1.8) {
+        tl.to("#slate", { x: enterX * 0.6, opacity: 0, duration: 0.30, ease: "power2.in" }, Math.max(1.0, dur - 0.36));
+      }
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>
