@@ -57,14 +57,7 @@ PRODUCTION_QUEUE_PATH = DATA_DIR / "autopilot_production_queue.json"
 HUB_URL = "http://127.0.0.1:8787"
 
 
-def _configure_utf8_stdio() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        reconf = getattr(stream, "reconfigure", None)
-        if callable(reconf):
-            try:
-                reconf(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+from publish_coordinator import configure_utf8_stdio as _configure_utf8_stdio
 
 
 def _load_reminder_state() -> dict[str, Any]:
@@ -344,6 +337,7 @@ def compute_batch_schedule_queue(
 
     latest_by_stream: dict[str, dt.datetime | None] = {"long": None, "short": None}
     occupied_by_stream: dict[str, dict[str, dict[str, Any]]] = {"long": {}, "short": {}}
+    occupied_exact_by_stream: dict[str, dict[str, dict[str, Any]]] = {"long": {}, "short": {}}
     long_dt_by_slug: dict[str, dt.datetime] = {}
     for se in existing_scheduled_eps:
         parsed = _parse_existing_scheduled_dt(str((se.get("publication") or {}).get("scheduled_publish_at") or ""))
@@ -354,6 +348,7 @@ def compute_batch_schedule_queue(
                 long_dt_by_slug[slug_key] = parsed
         if parsed and parsed > now:
             occupied_by_stream[st_key][parsed.strftime("%Y-%m-%d")] = se
+            occupied_exact_by_stream[st_key][parsed.strftime("%Y-%m-%d %H:%M")] = se
             if latest_by_stream[st_key] is None or parsed > latest_by_stream[st_key]:
                 latest_by_stream[st_key] = parsed
 
@@ -378,6 +373,7 @@ def compute_batch_schedule_queue(
         for st_k in ("long", "short")
     }
     assigned_by_stream: dict[str, set[str]] = {"long": set(), "short": set()}
+    assigned_exact_by_stream: dict[str, set[str]] = {"long": set(), "short": set()}
     plan_slots: list[dict[str, Any]] = []
 
     for idx, ep in enumerate(ordered_candidates):
@@ -386,63 +382,82 @@ def compute_batch_schedule_queue(
         is_fast, prio_score, fast_reason = _read_episode_priority(ep)
         spec = _golden_hour_spec(channel_id, market, is_long=is_long)
         configured_sched = get_stream_schedule(ch_cfg, st_key)
+        vn_times: list[tuple[int, int]] = []
         if configured_sched:
             shift_to_vn = VN_OFFSET - configured_sched["offset"]
-            loc_h, loc_m = configured_sched["times"][0]
-            vn_sample = dt.datetime(2026, 1, 5, loc_h, loc_m) + shift_to_vn
+            for loc_h, loc_m in configured_sched["times"]:
+                vn_sample = dt.datetime(2026, 1, 5, loc_h, loc_m) + shift_to_vn
+                vn_times.append((vn_sample.hour, vn_sample.minute))
+            vn_times = sorted(set(vn_times))
             spec = dict(
                 spec,
-                vn_hour=vn_sample.hour,
-                vn_minute=vn_sample.minute,
+                vn_hour=vn_times[0][0],
+                vn_minute=vn_times[0][1],
                 preferred_weekdays=sorted(configured_sched["weekdays"]),
                 cadence_days=1,
                 market_tz_note=spec["market_tz_note"].split(" (")[0],
             )
+        else:
+            vn_times = [(int(spec["vn_hour"]), int(spec["vn_minute"]))]
+        multi_daily_slots = len(vn_times) > 1
         cadence_step = max(1, int(spec.get("cadence_days") or 1))
 
         # Fast-track hot videos start searching right from TODAY (`now.date()`), preempting evergreen queue!
-        search_date = now.date() if is_fast else cursor_by_stream[st_key]
+        search_date = now.date() if (is_fast or multi_daily_slots) else cursor_by_stream[st_key]
+        if not is_fast and multi_daily_slots and latest_by_stream[st_key]:
+            search_date = max(search_date, latest_by_stream[st_key].date())
         effective_min_start = min_start
         ep_slug = str(ep.get("episode_slug") or "").strip()
-        if not is_long and ep_slug in long_dt_by_slug:
+        parent_slug = ep_slug.split("__short")[0] if "__short" in ep_slug else ep_slug
+        ref_long_dt = long_dt_by_slug.get(ep_slug) or long_dt_by_slug.get(parent_slug)
+        if not is_long and ref_long_dt is not None:
             # Never schedule a teaser Short before its parent Long video (+12h buffer)
-            after_long_dt = long_dt_by_slug[ep_slug] + dt.timedelta(hours=12)
+            after_long_dt = ref_long_dt + dt.timedelta(hours=12)
             if after_long_dt > effective_min_start:
                 effective_min_start = after_long_dt
             if after_long_dt.date() > search_date:
                 search_date = after_long_dt.date()
         preferred_weekdays = set(spec.get("preferred_weekdays") or []) if not is_fast else set()
-        cand_dt = dt.datetime(
-            search_date.year,
-            search_date.month,
-            search_date.day,
-            spec["vn_hour"],
-            spec["vn_minute"],
-        )
+
+        cand_dt: dt.datetime | None = None
         guard_days = 0
-        while (
-            cand_dt < effective_min_start
-            or cand_dt.strftime("%Y-%m-%d") in assigned_by_stream[st_key]
-            or (not is_fast and cand_dt.strftime("%Y-%m-%d") in occupied_by_stream[st_key])
-            or (preferred_weekdays and guard_days < 14 and cand_dt.weekday() not in preferred_weekdays)
-        ):
-            search_date = search_date + dt.timedelta(days=1)
-            guard_days += 1
-            cand_dt = dt.datetime(
-                search_date.year,
-                search_date.month,
-                search_date.day,
-                spec["vn_hour"],
-                spec["vn_minute"],
-            )
+        while cand_dt is None:
+            weekday_ok = not preferred_weekdays or guard_days >= 14 or (search_date.weekday() in preferred_weekdays)
+            if weekday_ok:
+                for cand_h, cand_m in vn_times:
+                    trial_dt = dt.datetime(search_date.year, search_date.month, search_date.day, cand_h, cand_m)
+                    if trial_dt < effective_min_start:
+                        continue
+                    t_day = trial_dt.strftime("%Y-%m-%d")
+                    t_exact = trial_dt.strftime("%Y-%m-%d %H:%M")
+                    if multi_daily_slots:
+                        if t_exact in assigned_exact_by_stream[st_key]:
+                            continue
+                        if not is_fast and t_exact in occupied_exact_by_stream[st_key]:
+                            continue
+                    else:
+                        if t_day in assigned_by_stream[st_key]:
+                            continue
+                        if not is_fast and t_day in occupied_by_stream[st_key]:
+                            continue
+                    cand_dt = trial_dt
+                    break
+            if cand_dt is None:
+                search_date = search_date + dt.timedelta(days=1)
+                guard_days += 1
 
         if is_long and ep_slug:
             long_dt_by_slug[ep_slug] = cand_dt
 
         d_key = cand_dt.strftime("%Y-%m-%d")
+        exact_key = cand_dt.strftime("%Y-%m-%d %H:%M")
         assigned_by_stream[st_key].add(d_key)
-        preempt_ep = occupied_by_stream[st_key].get(d_key) if (is_fast and d_key in occupied_by_stream[st_key]) else None
-        if not is_fast:
+        assigned_exact_by_stream[st_key].add(exact_key)
+        if multi_daily_slots:
+            preempt_ep = occupied_exact_by_stream[st_key].get(exact_key) if (is_fast and exact_key in occupied_exact_by_stream[st_key]) else None
+        else:
+            preempt_ep = occupied_by_stream[st_key].get(d_key) if (is_fast and d_key in occupied_by_stream[st_key]) else None
+        if not is_fast and not multi_daily_slots:
             cursor_by_stream[st_key] = search_date + dt.timedelta(days=cadence_step)
 
         poll_dt = cand_dt + dt.timedelta(hours=18 if is_long else 12)
@@ -1783,8 +1798,10 @@ def run_full_api_autopilot(
 
         clean_longs = [e for e in ch_eps if e["is_long_16x9"] and _is_autopilot_upload_eligible(e)]
         clean_shorts = [e for e in ch_eps if not e["is_long_16x9"] and _is_autopilot_upload_eligible(e)]
+        ch_pub_policy = (configs.get(cid) or {}).get("publish_policy") or {}
+        eff_target_runway = max(int(target_runway), int(ch_pub_policy.get("target_runway") or 0))
         fast_count = sum(1 for e in (*clean_longs, *clean_shorts) if _read_episode_priority(e)[0])
-        deficit = max(fast_count, int(target_runway) - len(scheduled_eps))
+        deficit = max(fast_count, eff_target_runway - len(scheduled_eps))
         if deficit <= 0:
             continue
 
@@ -1815,8 +1832,10 @@ def run_full_api_autopilot(
     cdp_uploads_this_run = 0
     for ep, slot in rr_queue:
         cid = ep["channel_id"]
+        ch_pub_policy = (configs.get(cid) or {}).get("publish_policy") or {}
+        eff_cdp_cap = max(1, int(max_uploads_per_day), int(ch_pub_policy.get("max_uploads_per_run") or 0))
         is_tier1 = cid in oauth_cids and int(quota.get("uploads_today", 0)) < int(max_uploads_per_day)
-        if not is_tier1 and (cdp_mod is None or cdp_uploads_this_run >= max(1, int(max_uploads_per_day))):
+        if not is_tier1 and (cdp_mod is None or cdp_uploads_this_run >= eff_cdp_cap):
             continue
 
         rfc_publish_at = f"{slot['scheduled_date_input']}T{slot['scheduled_time_input']}:00+07:00"

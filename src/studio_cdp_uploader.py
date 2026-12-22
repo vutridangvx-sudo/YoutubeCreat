@@ -82,14 +82,7 @@ LOGIN_OR_CHALLENGE_URL_TOKENS = (
 )
 
 
-def _configure_utf8_stdio() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        reconf = getattr(stream, "reconfigure", None)
-        if callable(reconf):
-            try:
-                reconf(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+from publish_coordinator import configure_utf8_stdio as _configure_utf8_stdio
 
 
 def channel_profile_dir(channel_id: str) -> Path:

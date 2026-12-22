@@ -99,14 +99,7 @@ PRESS_IMPERSONATION_VI_RE = re.compile(
 )
 
 
-def _configure_utf8_stdio() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        reconf = getattr(stream, "reconfigure", None)
-        if callable(reconf):
-            try:
-                reconf(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+from publish_coordinator import configure_utf8_stdio as _configure_utf8_stdio
 
 
 def _norm_title(text: str) -> str:

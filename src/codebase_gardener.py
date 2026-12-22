@@ -49,6 +49,7 @@ AGENTS_MD_HARD_MAX_BYTES = 20_000
 SKILL_BLOAT_WARN_BYTES = 20_000
 GOD_FUNCTION_LINES = 220
 GOD_MODULE_LINES = 1800
+MAX_SILENT_EXCEPT = 140  # AST ratchet: never let silent `except: pass` grow back above this baseline
 STRIKE_THRESHOLD = 3
 
 _NON_CHANNEL_RUNS_DIRS = frozenset({"_lab", "_verify_ai_tools", "arbitrage", "research_intel"})
@@ -319,6 +320,20 @@ def scan_codebase(root_dir: Path = ROOT_DIR) -> dict[str, Any]:
                 )
             )
 
+    silent_except_count = sum(1 for f in findings if f["pattern_id"] == "code.silent_except_handler")
+    if silent_except_count > MAX_SILENT_EXCEPT:
+        findings.append(
+            _make_finding(
+                pattern_id="code.silent_except_ratchet_exceeded",
+                category="code",
+                severity="bug",
+                target="src/",
+                summary=f"AST Ratchet bị phá vỡ: silent_except={silent_except_count} > trần {MAX_SILENT_EXCEPT}",
+                suggested_fix="Ghi log cảnh báo hoặc fail-closed ở khối except mới thêm để giữ trần AST Ratchet.",
+                recommended_layer="1_python_guard_or_test",
+            )
+        )
+
     return {
         "src_files_count": len(src_files),
         "test_files_count": len(test_files),
@@ -326,6 +341,8 @@ def scan_codebase(root_dir: Path = ROOT_DIR) -> dict[str, Any]:
         "god_functions": god_functions,
         "duplicate_helpers": duplicate_helpers,
         "orphan_modules": orphan_modules,
+        "silent_except_count": silent_except_count,
+        "max_silent_except": MAX_SILENT_EXCEPT,
         "findings": findings,
     }
 

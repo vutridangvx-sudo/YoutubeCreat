@@ -3185,22 +3185,9 @@ def auto_publish_episode(
     if not channel_id:
         raise ValueError(f"Thiếu `channel_id` trong {plan_p}")
 
-    qa_path = run_dir / "qa_report.json"
-    if qa_path.is_file():
-        try:
-            qa_data = json.loads(qa_path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            raise RuntimeError(
-                f"[auto_publish] BỊ CHẶN (fail-closed): Không đọc được qa_report.json ({exc}). "
-                f"Không được upload video khi chưa xác minh QA!"
-            ) from exc
-        if not isinstance(qa_data, dict) or qa_data.get("passed") is False:
-            raise RuntimeError(
-                f"[auto_publish] BỊ CHẶN: qa_report.json báo FAILED "
-                f"(black={qa_data.get('black_frames_count') if isinstance(qa_data, dict) else 'invalid'}, "
-                f"freeze={qa_data.get('freeze_gt_limit_count') if isinstance(qa_data, dict) else 'invalid'}). "
-                f"Không được upload video lỗi lên YouTube!"
-            )
+    from publish_coordinator import verify_qa_report_fail_closed
+
+    verify_qa_report_fail_closed(run_dir)
 
     fmt_raw = str(plan.get("video_format") or "").strip().lower()
     stream_type = "short" if (fmt_raw == "short_9x16" or run_dir.name.lower() == "short") else "long"
@@ -3352,8 +3339,9 @@ def auto_publish_episode(
             db_path=db_path,
         )
     except Exception as exc:
-        err_txt = str(exc)
-        if fallback_cdp and ("quotaExceeded" in err_txt or "uploadLimitExceeded" in err_txt):
+        from publish_coordinator import is_quota_exceeded_error
+
+        if fallback_cdp and is_quota_exceeded_error(exc):
             import studio_cdp_uploader
 
             cdp_res = studio_cdp_uploader.execute_cdp_studio_upload(

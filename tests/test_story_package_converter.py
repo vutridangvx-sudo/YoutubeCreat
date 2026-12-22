@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from story_package_converter import convert_package  # noqa: E402
+from story_package_adapter import convert_package  # noqa: E402
 
 
 def _pkg():
