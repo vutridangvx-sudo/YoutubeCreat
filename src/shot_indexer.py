@@ -264,9 +264,47 @@ def _detect_face_cascade() -> cv2.CascadeClassifier | None:
     return cas if not cas.empty() else None
 
 
+def _detect_black_bars(bgr: np.ndarray) -> bool:
+    """Detect 4:3 pillarbox (left+right) or letterbox (top+bottom) solid dark bars on a frame."""
+    if bgr is None or bgr.size == 0:
+        return False
+    h, w = bgr.shape[:2]
+    if h < 40 or w < 40:
+        return False
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) if bgr.ndim == 3 else bgr
+    ch0, ch1 = int(h * 0.20), int(h * 0.80)
+    cw0, cw1 = int(w * 0.20), int(w * 0.80)
+    center = gray[ch0:ch1, cw0:cw1]
+    if center.size == 0 or float(np.mean(center)) < 32.0:
+        return False
+
+    # Pillarbox check (left & right 6.5% strips)
+    pw = max(3, int(w * 0.065))
+    left_s, right_s = gray[:, :pw], gray[:, w - pw :]
+    is_pillarbox = (
+        float(np.mean(left_s)) < 18.0
+        and float(np.mean(right_s)) < 18.0
+        and float(np.std(left_s)) < 10.0
+        and float(np.std(right_s)) < 10.0
+    )
+
+    # Letterbox check (top & bottom 7.5% strips)
+    lh = max(3, int(h * 0.075))
+    top_s, bot_s = gray[:lh, :], gray[h - lh :, :]
+    is_letterbox = (
+        float(np.mean(top_s)) < 18.0
+        and float(np.mean(bot_s)) < 18.0
+        and float(np.std(top_s)) < 10.0
+        and float(np.std(bot_s)) < 10.0
+    )
+    return bool(is_pillarbox or is_letterbox)
+
+
 def _compute_hygiene_metrics(
     frames_bgr: list[np.ndarray],
     face_cascade: cv2.CascadeClassifier | None,
+    *,
+    burst_bgr: list[np.ndarray] | None = None,
 ) -> dict[str, Any]:
     if not frames_bgr:
         return {
@@ -274,8 +312,10 @@ def _compute_hygiene_metrics(
             "motion_score": 0.0,
             "sharpness_score": 0.0,
             "camera_shake_score": 0.0,
+            "jitter_accel_score": 0.0,
             "is_blurry": True,
             "is_shaky": False,
+            "has_black_bars": False,
             "face_area_ratio": 0.0,
             "is_talking_head": False,
             "bottom_text_risk": False,
@@ -286,16 +326,21 @@ def _compute_hygiene_metrics(
     sharpness_vals: list[float] = []
     face_ratios: list[float] = []
     face_hit_frames = 0
+    black_bar_hits = 0
 
     for bgr in frames_bgr:
         h, w = bgr.shape[:2]
         scale = min(1.0, 480.0 / max(1, w))
         sw, sh = max(64, int(round(w * scale))), max(36, int(round(h * scale)))
         small = cv2.resize(bgr, (sw, sh), interpolation=cv2.INTER_AREA)
+        if _detect_black_bars(small):
+            black_bar_hits += 1
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
         grays.append(gray)
         brightness_vals.append(float(np.mean(gray)))
-        sharpness_vals.append(float(cv2.Laplacian(gray, cv2.CV_64F).var()))
+        iy0, iy1 = int(sh * 0.12), max(int(sh * 0.12) + 1, int(sh * 0.88))
+        ix0, ix1 = int(sw * 0.12), max(int(sw * 0.12) + 1, int(sw * 0.88))
+        sharpness_vals.append(float(cv2.Laplacian(gray[iy0:iy1, ix0:ix1], cv2.CV_64F).var()))
 
         if face_cascade is not None:
             faces = face_cascade.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=(22, 22))
@@ -310,30 +355,56 @@ def _compute_hygiene_metrics(
     brightness_mean = float(np.mean(brightness_vals))
     sharpness_score = float(np.median(sharpness_vals)) if sharpness_vals else 0.0
     is_blurry = sharpness_score < 45.0
+    has_black_bars = black_bar_hits >= max(1, (len(frames_bgr) + 1) // 2)
 
-    camera_shake_score = 0.0
     if len(grays) >= 2:
         motion_diffs = [
             float(np.mean(cv2.absdiff(grays[i], grays[i + 1])))
             for i in range(len(grays) - 1)
         ]
         motion_score = float(np.mean(motion_diffs))
-        # Estimate global camera translation jitter via phaseCorrelate on consecutive frames
-        shifts: list[float] = []
-        for i in range(len(grays) - 1):
-            try:
-                g1 = cv2.resize(grays[i], (320, 180), interpolation=cv2.INTER_AREA).astype(np.float32)
-                g2 = cv2.resize(grays[i + 1], (320, 180), interpolation=cv2.INTER_AREA).astype(np.float32)
-                (dx, dy), resp = cv2.phaseCorrelate(g1, g2)
-                if resp > 0.12:
-                    shifts.append(float(np.hypot(dx, dy)))
-            except Exception:
-                pass
-        if shifts:
-            camera_shake_score = float(np.mean(shifts))
     else:
         motion_score = 5.0
-    is_shaky = (camera_shake_score >= 16.0) or (motion_score >= 34.0)
+
+    # Measure true high-frequency camera shake on short-interval burst frames (~0.12s apart)
+    # so smooth tripod pans / passing trains are not falsely flagged as handheld shake.
+    shake_source_grays: list[np.ndarray] = []
+    if burst_bgr and len(burst_bgr) >= 2:
+        for b_img in burst_bgr:
+            if b_img is not None and b_img.size > 0:
+                g_b = cv2.cvtColor(b_img, cv2.COLOR_BGR2GRAY) if b_img.ndim == 3 else b_img
+                shake_source_grays.append(cv2.resize(g_b, (320, 180), interpolation=cv2.INTER_AREA).astype(np.float32))
+    if len(shake_source_grays) < 2 and len(grays) >= 2:
+        shake_source_grays = [
+            cv2.resize(g, (320, 180), interpolation=cv2.INTER_AREA).astype(np.float32)
+            for g in grays
+        ]
+
+    camera_shake_score = 0.0
+    jitter_accel_score = 0.0
+    vec_shifts: list[tuple[float, float]] = []
+    mag_shifts: list[float] = []
+    for i in range(len(shake_source_grays) - 1):
+        try:
+            (dx, dy), resp = cv2.phaseCorrelate(shake_source_grays[i], shake_source_grays[i + 1])
+            if resp > 0.12:
+                vec_shifts.append((float(dx), float(dy)))
+                mag_shifts.append(float(np.hypot(dx, dy)))
+        except Exception:
+            pass
+    if mag_shifts:
+        camera_shake_score = float(np.mean(mag_shifts))
+    if len(vec_shifts) >= 2:
+        accels = [
+            float(np.hypot(vec_shifts[i + 1][0] - vec_shifts[i][0], vec_shifts[i + 1][1] - vec_shifts[i][1]))
+            for i in range(len(vec_shifts) - 1)
+        ]
+        jitter_accel_score = float(np.mean(accels))
+
+    if len(vec_shifts) >= 2:
+        is_shaky = (jitter_accel_score >= 4.2) or (camera_shake_score >= 18.0)
+    else:
+        is_shaky = camera_shake_score >= 16.0
 
     max_face_ratio = max(face_ratios) if face_ratios else 0.0
     is_talking_head = (max_face_ratio >= 0.045) or (face_hit_frames >= 2 and len(frames_bgr) >= 2)
@@ -361,8 +432,10 @@ def _compute_hygiene_metrics(
         "motion_score": round(motion_score, 2),
         "sharpness_score": round(sharpness_score, 2),
         "camera_shake_score": round(camera_shake_score, 2),
+        "jitter_accel_score": round(jitter_accel_score, 2),
         "is_blurry": bool(is_blurry),
         "is_shaky": bool(is_shaky),
+        "has_black_bars": bool(has_black_bars),
         "face_area_ratio": round(max_face_ratio, 4),
         "is_talking_head": bool(is_talking_head),
         "bottom_text_risk": bool(bottom_text_risk),
@@ -622,10 +695,9 @@ def index_video_slot(
             raw_scenes, duration=duration, min_shot_sec=min_shot_sec, max_shot_sec=max_shot_sec
         )
 
-        # Gather all sample timestamps in a single sequential pass
-        shot_sample_specs: list[tuple[int, dict[str, Any], list[float], int]] = []
+        # Gather all sample timestamps + 4-frame micro-bursts for shake detection in a single sequential pass
+        shot_sample_specs: list[tuple[int, dict[str, Any], list[float], int, list[float]]] = []
         all_timestamps: list[float] = []
-        ts_to_shot: list[int] = []
         for s_idx, sh in enumerate(atomic_shots):
             s, e, d = float(sh["start"]), float(sh["end"]), float(sh["duration"])
             if d < 3.0:
@@ -634,23 +706,29 @@ def index_video_slot(
             else:
                 ts_list = [round(s + 0.3 * d, 3), round(s + 0.7 * d, 3)]
                 mid_pos = 0
+            burst_ts: list[float] = []
+            if d >= 0.8:
+                b_anchor = max(s + 0.05, min(s + 0.45 * d, e - 0.42))
+                burst_ts = [round(b_anchor + k * 0.12, 3) for k in range(4) if (b_anchor + k * 0.12) <= (e - 0.02)]
             if duration > 0:
-                ts_list = [max(0.0, min(t, max(0.0, duration - 0.05))) for t in ts_list]
-            shot_sample_specs.append((s_idx, sh, ts_list, mid_pos))
-            for t in ts_list:
-                all_timestamps.append(t)
-                ts_to_shot.append(s_idx)
+                max_valid_t = max(0.0, duration - 0.05)
+                ts_list = [max(0.0, min(t, max_valid_t)) for t in ts_list]
+                burst_ts = [max(0.0, min(t, max_valid_t)) for t in burst_ts]
+            shot_sample_specs.append((s_idx, sh, ts_list, mid_pos, burst_ts))
+            all_timestamps.extend(ts_list)
+            all_timestamps.extend(burst_ts)
 
         decoded_frames = _extract_frames_cv2_or_ffmpeg(media_path, all_timestamps, fps=fps)
 
-        # Group valid frames per shot and batch-encode with SigLIP 2
+        # Group valid frames per shot and batch-encode with SigLIP 2 (burst frames are for shake CV only)
         per_shot_bgr: dict[int, list[np.ndarray]] = {i: [] for i in range(len(atomic_shots))}
+        per_shot_burst_bgr: dict[int, list[np.ndarray]] = {i: [] for i in range(len(atomic_shots))}
         per_shot_mid_bgr: dict[int, np.ndarray | None] = {i: None for i in range(len(atomic_shots))}
         flat_pils: list[Image.Image] = []
         flat_shot_owner: list[int] = []
 
         cursor = 0
-        for s_idx, sh, ts_list, mid_pos in shot_sample_specs:
+        for s_idx, sh, ts_list, mid_pos, burst_ts in shot_sample_specs:
             for j in range(len(ts_list)):
                 bgr = decoded_frames[cursor]
                 cursor += 1
@@ -662,6 +740,11 @@ def index_video_slot(
                 rgb_arr = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
                 flat_pils.append(Image.fromarray(rgb_arr))
                 flat_shot_owner.append(s_idx)
+            for _ in range(len(burst_ts)):
+                b_bgr = decoded_frames[cursor]
+                cursor += 1
+                if b_bgr is not None:
+                    per_shot_burst_bgr[s_idx].append(b_bgr)
 
         flat_embs = enc.encode_images(flat_pils, batch_size=16) if flat_pils else np.zeros((0, 768), dtype=np.float32)
         shot_emb_buckets: dict[int, list[np.ndarray]] = {i: [] for i in range(len(atomic_shots))}
@@ -669,7 +752,7 @@ def index_video_slot(
             shot_emb_buckets[owner].append(flat_embs[row_i])
 
         face_cascade = _detect_face_cascade()
-        for s_idx, sh, ts_list, mid_pos in shot_sample_specs:
+        for s_idx, sh, ts_list, mid_pos, _ in shot_sample_specs:
             bgrs = per_shot_bgr[s_idx]
             embs = shot_emb_buckets[s_idx]
             if not bgrs or not embs:
@@ -687,7 +770,7 @@ def index_video_slot(
             cv2.imwrite(str(mid_jpg), mid_small, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
             mean_emb = _l2_normalize(np.mean(np.stack(embs, axis=0), axis=0))
-            hygiene = _compute_hygiene_metrics(bgrs, face_cascade)
+            hygiene = _compute_hygiene_metrics(bgrs, face_cascade, burst_bgr=per_shot_burst_bgr[s_idx])
             shots_meta.append(
                 {
                     "shot_id": f"{slot_name}#{shot_num:04d}",
@@ -969,11 +1052,14 @@ def _rank_shots_for_query(
             adj -= 0.025
             notes.append("bottom_text")
         if bool(sh.get("is_blurry")):
-            adj -= 0.06
+            adj -= 0.18
             notes.append("blurry")
         if bool(sh.get("is_shaky")):
-            adj -= 0.075
+            adj -= 0.20
             notes.append("shaky_camera")
+        if bool(sh.get("has_black_bars")):
+            adj -= 0.22
+            notes.append("black_bars")
 
         src_path = str(sh.get("source_path") or "")
         s_t = float(sh.get("start", 0.0))
@@ -1003,6 +1089,9 @@ def _rank_shots_for_query(
                 "already_used": already_used,
                 "is_talking_head": bool(sh.get("is_talking_head")),
                 "bottom_text_risk": bool(sh.get("bottom_text_risk")),
+                "is_blurry": bool(sh.get("is_blurry")),
+                "is_shaky": bool(sh.get("is_shaky")),
+                "has_black_bars": bool(sh.get("has_black_bars")),
                 "motion_score": float(sh.get("motion_score", 0.0)),
                 "brightness_mean": float(sh.get("brightness_mean", 0.0)),
                 "notes": notes,
@@ -1014,9 +1103,16 @@ def _rank_shots_for_query(
 
     recommended: dict[str, Any] | None = None
     for cand in scored:
-        if not cand["already_used"]:
+        if not cand["already_used"] and not (
+            cand.get("is_blurry") or cand.get("is_shaky") or cand.get("has_black_bars")
+        ):
             recommended = cand
             break
+    if recommended is None:
+        for cand in scored:
+            if not cand["already_used"]:
+                recommended = cand
+                break
     if recommended is None and scored:
         recommended = scored[0]
 
@@ -1170,6 +1266,12 @@ def render_candidate_sheets(
                     flags.append("TH")
                 if cand.get("bottom_text_risk"):
                     flags.append("SUB")
+                if cand.get("is_shaky"):
+                    flags.append("SHAKY")
+                if cand.get("is_blurry"):
+                    flags.append("BLUR")
+                if cand.get("has_black_bars"):
+                    flags.append("BARS")
                 if cand.get("media_kind") == "video" and float(cand.get("motion_score", 5.0)) < 2.0:
                     flags.append("STATIC")
                 if cand.get("already_used"):

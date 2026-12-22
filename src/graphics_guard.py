@@ -226,6 +226,7 @@ def audit_graphics_renderers_for_ai_slop(src_dir: Path | None = None) -> list[st
     targets = [
         ("tactical_graphics.py", True),
         ("web_graphics.py", False),
+        ("editorial_graphics.py", False),
     ]
     for fname, is_pil in targets:
         fpath = base / fname
@@ -453,6 +454,40 @@ def audit_graphics_and_visual_mix(
             if co_txt and EMOJI_RE.search(co_txt):
                 violations.append(f"AI-SLOP EMOJI tại `callouts[{c_i}]`: '{co_txt[:50]}'.")
 
+    vis_rules = dna.get("visual_and_editing_rules") if isinstance(dna.get("visual_and_editing_rules"), dict) else {}
+    tactile_cfg = (
+        vis_rules.get("tactile_dossier_direction")
+        if isinstance(vis_rules.get("tactile_dossier_direction"), dict)
+        else {}
+    )
+    video_backed_only = bool(
+        comp_policy.get("video_backed_overlay_only", tactile_cfg.get("video_backed_overlay_only", False))
+    )
+    video_format_early = str(plan.get("video_format") or "short_9x16").strip().lower()
+    stream_cfg_early = (dna.get("dual_video_streams") or {}).get(video_format_early) or {}
+    min_broll_early = float(
+        stream_cfg_early.get(
+            "min_real_broll_ratio",
+            comp_policy.get("min_real_broll_ratio", arch_defaults["min_real_broll_ratio"]),
+        )
+    )
+    cold_open_video_first_sec = (
+        (15.0 if video_format_early == "long_16x9" else 5.0)
+        if (enforce_motion and (video_backed_only or min_broll_early >= 0.45))
+        else 0.0
+    )
+    opaque_card_templates = frozenset(
+        {
+            "chapter_card",
+            "odometer",
+            "odometer_stat",
+            "quote_evidence_card",
+            "article_highlighter",
+            "kineticheadline",
+            "quotecard",
+        }
+    )
+
     default_src = str(plan.get("source_video_path") or "").strip()
     manifest_cache: dict[str, dict[str, Any]] = {}
     real_sec = 0.0
@@ -576,6 +611,18 @@ def audit_graphics_and_visual_mix(
                         violations.append(
                             f"BIỂU ĐỒ NGOÀI CHUẨN tại {loc}.kinetic_overlay: chart_type='{c_type}' bị cấm."
                         )
+                if video_backed_only and ko_mode not in ("map_zoom", "geo_map"):
+                    ko_theme_low = str(ko.get("theme") or "dark_editorial").strip().lower()
+                    if ko_mode in ("bar_chart", "line_chart", "donut_breakdown", "sankey_flow") and ko_theme_low != "transparent_overlay":
+                        violations.append(
+                            f"VI PHẠM VIDEO_BACKED_OVERLAY_ONLY tại {loc}.kinetic_overlay: kênh bật `video_backed_overlay_only: true` "
+                            f"nên biểu đồ `{ko_mode}` bắt buộc dùng `theme: 'transparent_overlay'` đặt nổi trên B-roll quay thật (không dùng nền đặc '{ko.get('theme')}')."
+                        )
+                    elif len(clips) >= min_cuts and not str(cl.get("source_video_path") or default_src or "").strip():
+                        violations.append(
+                            f"VI PHẠM VIDEO_BACKED_OVERLAY_ONLY tại {loc}.kinetic_overlay: kênh bật `video_backed_overlay_only: true` "
+                            f"nên overlay `{ko_mode}` bắt buộc có `source_video_path` (B-roll quay thật chạy nền phía dưới), cấm để trống thành thẻ slide!"
+                        )
                 _scan_ai_slop_in_obj(ko, location=f"{loc}.kinetic_overlay", allowed_palettes=allowed_palettes, violations=violations)
                 overlay_shot_count += 1
                 is_red, is_garish_red = _classify_red_accent(ko)
@@ -621,6 +668,7 @@ def audit_graphics_and_visual_mix(
         if is_fullscreen_chart:
             fullscreen_chart_shots += 1
 
+        shot_start_sec = total_sec
         total_sec += out_len
         if is_static_img:
             static_img_sec += out_len
@@ -687,6 +735,17 @@ def audit_graphics_and_visual_mix(
                     not is_quant_chart
                     and (gfx_tmpl in GENERIC_TEXT_CARD_TEMPLATES or mf_src_type == "generated_editorial_graphics")
                 )
+                if (
+                    enforce_motion
+                    and video_backed_only
+                    and gfx_tmpl in opaque_card_templates
+                    and not bool(mf.get("has_media_backdrop"))
+                ):
+                    violations.append(
+                        f"VI PHẠM VIDEO_BACKED_OVERLAY_ONLY tại {loc}: thẻ slide nền đặc `{gfx_tmpl}` kiểu PowerPoint/AI bị cấm "
+                        f"trên kênh bật `video_backed_overlay_only: true` — hãy đặt B-roll quay thật làm nền kèm `kinetic_overlay` "
+                        f"(`theme: 'transparent_overlay'`, `bg_blur: true`) hoặc thanh định vị chương góc trên!"
+                    )
                 if is_quant_chart:
                     last_card_template = ""
                     cur_consec_same_card = 0
@@ -699,6 +758,16 @@ def audit_graphics_and_visual_mix(
                     if cur_consec_same_card > max_consec_same_card:
                         max_consec_same_card = cur_consec_same_card
                         max_consec_same_card_name = gfx_tmpl
+            if (
+                cold_open_video_first_sec > 0.0
+                and len(clips) >= min_cuts
+                and shot_start_sec < cold_open_video_first_sec
+                and gfx_tmpl not in ("map_zoom", "geo_map")
+            ):
+                violations.append(
+                    f"COLD OPEN BỊ CHẶN SLIDE/ẢNH TĨNH (Video-First Hook Gate) tại {loc} (t={shot_start_sec:.1f}s < {cold_open_video_first_sec:.0f}s): "
+                    f"cấm mở màn bằng slide nền đặc `{gfx_tmpl or 'synthetic'}` hoặc ảnh tĩnh — 0–{cold_open_video_first_sec:.0f}s đầu bắt buộc vào thẳng B-roll quay thật sắc nét!"
+                )
         else:
             real_sec += out_len
             cur_consec_synth = 0

@@ -840,6 +840,17 @@ def _compact_open_video_queries(query: str) -> list[str]:
     return candidates[:3]
 
 
+_RAIL_QUERY_INTENT_RE = re.compile(
+    r"(?:\btrain(?:s)?\b|\brail(?:way|road)?\b|\bshinkansen\b|\bsubway\b|\bmetro\b|\blocomotive\b|\bstation\b|電車|鉄道|新幹線|駅|列車)",
+    re.I,
+)
+_AMATEUR_RAILFAN_SPOTTER_RE = re.compile(
+    r"(?:\btreinstel\b|\bsneltrein\b|\bspoorlijn\b|\bbahnhof\b|\btrains?\s+pass(?:ing)?\b|\bfrom\s+the\s+\w+\s+overpass\b|\bplatform\s+screen\b)",
+    re.I,
+)
+_RAW_HANDHELD_DUMP_RE = re.compile(r"video---\d{4}-\d{2}-\d{2}\s+\d{3}", re.I)
+
+
 def search_wikimedia_videos(
     query: str,
     limit: int = 4,
@@ -900,9 +911,16 @@ def search_wikimedia_videos(
             blob_low = f"{title} {desc} {lic}".casefold()
             if any(wm in blob_low for wm in WATERMARK_TEXT_MARKERS):
                 continue
+            wants_rail = bool(_RAIL_QUERY_INTENT_RE.search(query))
+            if not wants_rail and _AMATEUR_RAILFAN_SPOTTER_RE.search(f"{title} {desc[:160]}"):
+                continue
             rel = compute_query_relevance(query, f"{title} {desc[:160]}", channel=artist)
+            raw_rel = float(rel["relevance_score"] or 0.0)
+            if raw_rel < 18.0 and not rel["matched_tokens"]:
+                continue
             hd_bonus = 8.0 if w >= 1280 or h >= 1280 else 0.0
-            score = round(min(98.0, max(55.0, rel["relevance_score"] + hd_bonus)), 1)
+            handheld_penalty = 14.0 if _RAW_HANDHELD_DUMP_RE.search(title) else 0.0
+            score = round(min(96.0, max(18.0, raw_rel + hd_bonus - handheld_penalty)), 1)
             seen_urls.add(vid_url)
             results.append(
                 {
@@ -1539,10 +1557,18 @@ def _probe_video_candidates_for_query(
                     continue
                 filtered_hits.append(oh)
 
+        def _provider_quality_tier(prov: str) -> int:
+            p_low = (prov or "").strip().lower()
+            if p_low in ("pexels", "pixabay", "nasa", "nasa_video"):
+                return 2
+            if p_low in ("wikimedia_video", "wikimedia", "internet_archive", "openverse"):
+                return 1
+            return 0
+
         filtered_hits.sort(
             key=lambda x: (
                 (1 if x.get("aspect") == "vertical" else 0) if is_portrait else 0,
-                1 if x.get("provider") != "youtube" else 0,
+                _provider_quality_tier(str(x.get("provider") or "")),
                 float(x.get("relevance_score") or 0.0),
                 math.log10(max(1, int(x.get("view_count") or 1)) + 10),
             ),

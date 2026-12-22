@@ -19,9 +19,12 @@ import argparse
 import base64
 import html
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
+
+_CJK_SPEC_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]")
 
 from playwright.sync_api import sync_playwright
 
@@ -231,7 +234,7 @@ def _swiss_shell(
 html, body {{
   width: {w}px; height: {h}px; overflow: hidden;
   background: var(--bg); color: var(--ink);
-  font-family: 'SpaceGrotesk', sans-serif;
+  font-family: 'SpaceGrotesk', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', sans-serif;
   -webkit-font-smoothing: antialiased;
 }}
 #stage {{ position: relative; width: {w}px; height: {h}px; overflow: hidden; background: var(--bg); }}
@@ -240,7 +243,7 @@ html, body {{
 .sw-rule-acc {{ position: absolute; left: 0; top: -1px; width: 64px; height: 3px; background: {accent_bar}; }}
 .sw-meta-row {{ display: flex; justify-content: space-between; align-items: center; gap: 20px; }}
 .sw-kicker {{
-  font-family: 'IBMPlexMono', monospace;
+  font-family: 'IBMPlexMono', 'Noto Sans JP', 'Yu Gothic UI', 'Yu Gothic', monospace;
   font-size: {16 if is_vert else 14}px; font-weight: 700; letter-spacing: 0.11em;
   text-transform: uppercase; color: {kicker_col};
 }}
@@ -257,14 +260,14 @@ html, body {{
   color: var(--muted); text-transform: uppercase;
 }}
 .sw-h1 {{
-  font-family: 'InterTight', sans-serif; font-weight: 800; color: var(--ink);
-  letter-spacing: -0.022em; line-height: 1.08;
+  font-family: 'InterTight', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', sans-serif; font-weight: 800; color: var(--ink);
+  letter-spacing: -0.022em; line-height: 1.12;
 }}
 .sw-sub {{
-  font-family: 'SpaceGrotesk', sans-serif; font-weight: 500; color: var(--muted);
+  font-family: 'SpaceGrotesk', 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', sans-serif; font-weight: 500; color: var(--muted);
   line-height: 1.38;
 }}
-.mono {{ font-family: 'IBMPlexMono', monospace; font-variant-numeric: tabular-nums; }}
+.mono {{ font-family: 'IBMPlexMono', 'Noto Sans JP', 'Yu Gothic UI', 'Yu Gothic', monospace; font-variant-numeric: tabular-nums; }}
 {extra_css}
 </style>
 </head>
@@ -290,6 +293,10 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
     tpl = str(spec.get("template") or "chapter_card").strip().lower()
     is_vert = h > w
     source_note = str(spec.get("source") or "")
+    spec_blob = json.dumps(spec, ensure_ascii=False)
+    is_cjk_spec = bool(_CJK_SPEC_RE.search(spec_blob))
+    telop_safe_16x9 = (not is_vert) and bool(spec.get("telop_safe", is_cjk_spec))
+    safe_bot_16x9 = 192 if telop_safe_16x9 else 104
 
     # 0. EDITORIAL ARCHIVAL PHOTO DOSSIER (`photo_dossier` — Bright Warm-Ivory Magazine Frame on 9:16 & Clean Full-Bleed on 16:9!)
     if tpl == "photo_dossier":
@@ -388,30 +395,45 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
         """
         return _swiss_shell(w, h, body, css, js, theme="light", kicker=loc_badge or "TƯ LIỆU LƯU TRỮ")
 
-    # 1. EDITORIAL CHAPTER CARD (Deep Stately Navy #16263A + Warm Ochre Accent)
+    # 1. EDITORIAL CHAPTER CARD (Deep Stately Navy #16263A + Optional Media Backdrop + Telop-Safe Margin)
     if tpl == "chapter_card":
         num = _esc(spec.get("chapter_num") or "01")
         kicker = str(spec.get("kicker") or "PHẦN I")
-        title = _esc(spec.get("title") or "")
+        raw_title = str(spec.get("title") or "")
+        title = _esc(raw_title)
         sub = _esc(spec.get("subtitle") or "")
+        bg_uri = _extract_frame_data_uri(
+            spec.get("video_path") or spec.get("photo_path"),
+            time_sec=float(spec.get("frame_sec") or 3.0),
+            width=1280,
+            blur_sigma=6.0,
+        )
+        title_px = 54 if (is_cjk_spec and len(raw_title) > 18) else (62 if is_cjk_spec else 70)
+        pad_bot_ch = 460 if is_vert else safe_bot_16x9
         body = f"""
-        <div class="ch-grid">
+        {f'<img src="{bg_uri}" class="ch-bgimg" id="chBg" />' if bg_uri else ''}
+        <div class="ch-paper-grid"></div>
+        <div class="ch-grid" style="padding:118px 88px {pad_bot_ch}px;">
           <div class="ch-num mono" id="chnum">{num}</div>
           <div class="ch-main">
             <div class="ch-rule" id="chrule"></div>
-            <div class="ch-title sw-h1" id="chtit">{title}</div>
+            <div class="ch-title sw-h1" id="chtit" style="font-size:{title_px}px;">{title}</div>
             <div class="ch-sub sw-sub" id="chsub">{sub}</div>
           </div>
         </div>"""
         css = """
-        .ch-grid { position:absolute; inset:0; padding:160px 88px 120px; display:grid; grid-template-columns:320px 1fr; gap:64px; align-items:center; }
-        .ch-num { font-size:220px; font-weight:700; line-height:0.9; color:#2C4666; letter-spacing:-0.05em; }
-        .ch-main { display:flex; flex-direction:column; }
-        .ch-rule { width:0px; height:4px; background:#E5AE44; margin-bottom:32px; }
-        .ch-title { font-size:74px; line-height:1.05; text-transform:uppercase; }
-        .ch-sub { margin-top:26px; font-size:27px; color:#A7B7C9; max-width:1000px; }
+        .ch-bgimg { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.32; z-index:1; }
+        .ch-paper-grid { position:absolute; inset:0; z-index:2; background-image:linear-gradient(rgba(250,248,243,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(250,248,243,0.03) 1px, transparent 1px); background-size:48px 48px; pointer-events:none; }
+        .ch-grid { position:absolute; inset:0; z-index:10; display:grid; grid-template-columns:260px 1fr; gap:52px; align-items:center; }
+        .ch-num { font-size:184px; font-weight:700; line-height:0.9; color:rgba(229,174,68,0.22); letter-spacing:-0.05em; }
+        .ch-main { display:flex; flex-direction:column; border-left:3px solid rgba(229,174,68,0.38); padding-left:36px; }
+        .ch-rule { width:0px; height:4px; background:#E5AE44; margin-bottom:24px; }
+        .ch-title { line-height:1.16; text-transform:uppercase; }
+        .ch-sub { margin-top:20px; font-size:25px; color:#C4D1DF; max-width:1020px; line-height:1.42; }
         """
         js = """
+        const bg = document.getElementById('chBg');
+        if (bg) bg.style.transform = `scale(${(1.0 + 0.05 * Math.min(1, t / Math.max(1, dur))).toFixed(4)})`;
         const p = easeOutQuart(t / 0.75);
         const fo = t > dur - 0.35 ? Math.max(0, (dur - t) / 0.35) : 1;
         document.getElementById('chnum').style.opacity = p * fo;
@@ -1226,13 +1248,18 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
         )
         l_badge_col = _esc(left.get("badge_color") or "#C4493A")
         r_badge_col = _esc(right.get("badge_color") or "#1D4E89")
+        raw_headline = str(spec.get("headline") or "")
+        raw_thresh_txt = f"{thresh_val}{spec.get('threshold_suffix') or ''}"
         pad_x = 56 if is_vert else 88
-        pad_top = 155 if is_vert else 120
-        pad_bot = 460 if is_vert else 100
-        img_h = 280 if is_vert else 250
+        pad_top = 148 if is_vert else 96
+        pad_bot = 460 if is_vert else safe_bot_16x9
+        img_h = 260 if is_vert else (154 if telop_safe_16x9 else 196)
+        head_px = (44 if len(raw_headline) > 24 else 50) if is_vert else (40 if len(raw_headline) > 24 else 46)
+        ename_px = 34 if is_vert else (32 if telop_safe_16x9 else 36)
+        tnum_px = (44 if len(raw_thresh_txt) > 16 else 54) if is_vert else (38 if len(raw_thresh_txt) > 16 else 48)
         body = f"""
         <div class="bc-vs-wrap" style="padding:{pad_top}px {pad_x}px {pad_bot}px;">
-          <div class="sw-h1 bc-vs-head" id="bcVsHead" style="font-size:{52 if is_vert else 56}px;">{headline}</div>
+          <div class="sw-h1 bc-vs-head" id="bcVsHead" style="font-size:{head_px}px;">{headline}</div>
           <div class="bc-vs-grid">
             <div class="bc-entity" id="bcCardL">
               <div class="bc-ebadge" style="background:{l_badge_col};">{_esc(left.get('badge') or '')}</div>
@@ -1261,21 +1288,21 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
           </div>
         </div>"""
         css = f"""
-        .bc-vs-wrap {{ position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; gap:{28 if is_vert else 24}px; }}
-        .bc-vs-head {{ line-height:1.12; opacity:0; }}
-        .bc-vs-grid {{ display:grid; grid-template-columns:1fr auto 1fr; align-items:stretch; gap:{14 if is_vert else 28}px; }}
-        .bc-entity {{ background:#FAF8F3; border:2px solid #EDE9DF; color:#152233; display:flex; flex-direction:column; opacity:0; }}
-        .bc-ebadge {{ padding:11px 10px; font-family:'IBMPlexMono',monospace; font-weight:700; font-size:{16 if is_vert else 17}px; color:#FAF8F3; text-align:center; letter-spacing:0.06em; text-transform:uppercase; }}
-        .bc-ename {{ padding:16px 12px 6px; font-family:'InterTight',sans-serif; font-weight:900; font-size:{38 if is_vert else 42}px; text-align:center; color:#141413; line-height:1.10; letter-spacing:-0.02em; }}
-        .bc-esub {{ padding:0 12px 14px; font-size:{19 if is_vert else 20}px; font-weight:600; text-align:center; color:#4A5568; line-height:1.25; }}
-        .bc-ephoto-wrap {{ margin-top:auto; width:100%; overflow:hidden; background:#1E1E1C; border-top:2px solid #D8DDE3; }}
+        .bc-vs-wrap {{ position:absolute; inset:0; display:flex; flex-direction:column; justify-content:space-between; gap:{18 if is_vert else 12}px; overflow:hidden; }}
+        .bc-vs-head {{ line-height:1.16; opacity:0; flex-shrink:0; }}
+        .bc-vs-grid {{ display:grid; grid-template-columns:1fr auto 1fr; align-items:stretch; gap:{14 if is_vert else 24}px; flex:1 1 auto; min-height:0; }}
+        .bc-entity {{ background:#FAF8F3; border:2px solid #EDE9DF; color:#152233; display:flex; flex-direction:column; opacity:0; min-height:0; overflow:hidden; }}
+        .bc-ebadge {{ padding:8px 10px; font-family:'IBMPlexMono','Noto Sans JP','Yu Gothic UI',monospace; font-weight:700; font-size:{15 if is_vert else 16}px; color:#FAF8F3; text-align:center; letter-spacing:0.05em; text-transform:uppercase; }}
+        .bc-ename {{ padding:10px 12px 4px; font-family:'InterTight','Noto Sans JP','Yu Gothic UI',sans-serif; font-weight:900; font-size:{ename_px}px; text-align:center; color:#141413; line-height:1.12; letter-spacing:-0.02em; }}
+        .bc-esub {{ padding:0 12px 10px; font-size:{17 if is_vert else 18}px; font-weight:600; text-align:center; color:#4A5568; line-height:1.26; }}
+        .bc-ephoto-wrap {{ margin-top:auto; width:100%; overflow:hidden; background:#1E1E1C; border-top:2px solid #D8DDE3; flex-shrink:0; }}
         .bc-ephoto {{ width:100%; height:100%; object-fit:cover; display:block; opacity:0; }}
-        .bc-vs-pill {{ align-self:center; font-family:'InterTight',sans-serif; font-weight:900; font-size:{36 if is_vert else 44}px; color:#141413; background:#E5AE44; padding:{12 if is_vert else 16}px {14 if is_vert else 22}px; letter-spacing:0.04em; opacity:0; }}
-        .bc-thresh {{ background:#1F1E1C; border:1px solid #2E2C29; border-left:7px solid #E5AE44; padding:22px 26px; opacity:0; }}
-        .bc-tlabel {{ font-size:{16 if is_vert else 17}px; font-weight:700; color:#E5AE44; letter-spacing:0.09em; text-transform:uppercase; margin-bottom:8px; }}
-        .bc-trow {{ display:flex; align-items:baseline; justify-content:space-between; gap:16px; flex-wrap:wrap; }}
-        .bc-tnum {{ font-size:{58 if is_vert else 64}px; font-weight:800; color:#FAF8F3; line-height:1.08; letter-spacing:-0.02em; }}
-        .bc-tsub {{ font-size:20px; font-weight:600; color:#A8A297; }}
+        .bc-vs-pill {{ align-self:center; font-family:'InterTight',sans-serif; font-weight:900; font-size:{32 if is_vert else 36}px; color:#141413; background:#E5AE44; padding:{10 if is_vert else 12}px {12 if is_vert else 18}px; letter-spacing:0.04em; opacity:0; }}
+        .bc-thresh {{ background:#1F1E1C; border:1px solid #2E2C29; border-left:7px solid #E5AE44; padding:{16 if is_vert else 14}px 22px; opacity:0; flex-shrink:0; }}
+        .bc-tlabel {{ font-size:{15 if is_vert else 15}px; font-weight:700; color:#E5AE44; letter-spacing:0.07em; text-transform:uppercase; margin-bottom:4px; }}
+        .bc-trow {{ display:flex; align-items:baseline; justify-content:space-between; gap:14px; flex-wrap:wrap; }}
+        .bc-tnum {{ font-size:{tnum_px}px; font-weight:800; color:#FAF8F3; line-height:1.14; letter-spacing:-0.02em; }}
+        .bc-tsub {{ font-size:17px; font-weight:600; color:#A8A297; line-height:1.25; }}
         """
         js = f"""
         const pH = easeOutCubic(t / 0.35);
@@ -1310,8 +1337,8 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
         bars = spec.get("bars") or []
         stamp_text = _esc(spec.get("stamp_text") or "")
         pad_x = 64 if is_vert else 88
-        pad_top = 165 if is_vert else 125
-        pad_bot = 460 if is_vert else 100
+        pad_top = 155 if is_vert else 104
+        pad_bot = 460 if is_vert else safe_bot_16x9
         rows_html = []
         for idx, b in enumerate(bars):
             lbl = _esc(b.get("label") or "")
@@ -1382,8 +1409,9 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
         hero_val = _esc(spec.get("hero_value") or "21 THÁNG")
         hero_sub = _esc(spec.get("hero_sub") or "")
         pad_x = 64 if is_vert else 88
-        pad_top = 165 if is_vert else 125
-        pad_bot = 460 if is_vert else 100
+        pad_top = 155 if is_vert else 104
+        pad_bot = 460 if is_vert else safe_bot_16x9
+        hero_px = (76 if is_cjk_spec else 92) if is_vert else (72 if is_cjk_spec else 88)
         cells_html = "".join(f'<div class="bc-seg" id="bcSeg{i}"></div>' for i in range(n_segs))
         body = f"""
         {f'<img src="{bg_uri}" id="bcBgImg" class="bc-bgimg" />' if bg_uri else ''}
@@ -1399,25 +1427,25 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
             {cells_html}
           </div>
           <div class="bc-hero-block">
-            <div class="sw-h1 bc-heroval" id="bcHero">{hero_val}</div>
+            <div class="sw-h1 bc-heroval" id="bcHero" style="font-size:{hero_px}px;">{hero_val}</div>
             {f'<div class="bc-herosub" id="bcHeroSub">{hero_sub}</div>' if hero_sub else ''}
           </div>
         </div>"""
         css = f"""
         .bc-bgimg {{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.55; z-index:2; transform-origin:center; }}
         .bc-scrim {{ position:absolute; inset:0; z-index:4; background:linear-gradient(180deg, rgba(14,15,18,0.88) 0%, rgba(14,15,18,0.68) 48%, rgba(14,15,18,0.90) 100%); }}
-        .bc-prog-wrap {{ position:relative; z-index:20; width:100%; height:100%; display:flex; flex-direction:column; justify-content:center; gap:30px; }}
-        .bc-ptag {{ align-self:flex-start; border:1.5px solid #E5AE44; background:rgba(20,20,19,0.90); color:#E5AE44; padding:10px 18px; font-size:17px; font-weight:700; letter-spacing:0.10em; text-transform:uppercase; opacity:0; }}
+        .bc-prog-wrap {{ position:relative; z-index:20; width:100%; height:100%; display:flex; flex-direction:column; justify-content:center; gap:{26 if is_vert else 22}px; overflow:hidden; }}
+        .bc-ptag {{ align-self:flex-start; border:1.5px solid #E5AE44; background:rgba(20,20,19,0.90); color:#E5AE44; padding:8px 16px; font-size:16px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; opacity:0; }}
         .bc-flow-row {{ display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:14px; opacity:0; }}
-        .bc-fbox {{ padding:18px 14px; font-size:{22 if is_vert else 23}px; font-weight:800; text-align:center; line-height:1.18; }}
+        .bc-fbox {{ padding:15px 14px; font-size:{21 if is_vert else 21}px; font-weight:800; text-align:center; line-height:1.22; }}
         .bc-fleft {{ background:rgba(31,30,28,0.94); border:1.5px solid #4B4842; color:#EDE9DF; }}
         .bc-fright {{ background:#1D4E89; border:1.5px solid #6396D1; color:#FAF8F3; }}
-        .bc-farr {{ font-size:32px; font-weight:900; color:#E5AE44; }}
-        .bc-seg-track {{ display:grid; gap:6px; padding:16px; background:rgba(20,20,19,0.92); border:1.5px solid #3D3B36; opacity:0; }}
-        .bc-seg {{ height:{54 if is_vert else 48}px; background:#2A2C30; }}
-        .bc-hero-block {{ display:flex; flex-direction:column; gap:10px; }}
-        .bc-heroval {{ font-size:{92 if is_vert else 96}px; color:#E5AE44; line-height:1.05; letter-spacing:-0.02em; opacity:0; }}
-        .bc-herosub {{ font-size:{30 if is_vert else 32}px; font-weight:800; color:#FAF8F3; line-height:1.18; opacity:0; }}
+        .bc-farr {{ font-size:30px; font-weight:900; color:#E5AE44; }}
+        .bc-seg-track {{ display:grid; gap:6px; padding:14px; background:rgba(20,20,19,0.92); border:1.5px solid #3D3B36; opacity:0; }}
+        .bc-seg {{ height:{48 if is_vert else 40}px; background:#2A2C30; }}
+        .bc-hero-block {{ display:flex; flex-direction:column; gap:8px; }}
+        .bc-heroval {{ color:#E5AE44; line-height:1.08; letter-spacing:-0.02em; opacity:0; }}
+        .bc-herosub {{ font-size:{26 if is_vert else 26}px; font-weight:800; color:#FAF8F3; line-height:1.24; opacity:0; }}
         """
         js = f"""
         const bg = document.getElementById('bcBgImg');
@@ -1506,36 +1534,49 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
         """
         return _swiss_shell(w, h, body, css, js, theme="light", kicker=str(spec.get("kicker") or "BỘ LỌC TOÀN CẦU"), source_note=source_note)
 
-    # 11. EDITORIAL ROLLING ODOMETER MILESTONE (`odometer_stat` — Deep Stately Navy #16263A + Warm Ochre `#E5AE44`)
+    # 11. EDITORIAL ROLLING ODOMETER MILESTONE (`odometer_stat` — Deep Stately Navy #16263A + Telop-Safe Margin)
     yr_from = int(spec.get("year_from", 2018))
     yr_to = int(spec.get("year_to", 2025))
     years = [str(y) for y in range(yr_from, yr_to + 1)]
-    years[-1] = _esc(spec.get("year_display") or str(yr_to))
+    raw_yr_disp = str(spec.get("year_display") or str(yr_to))
+    years[-1] = _esc(raw_yr_disp)
     reel_items = "".join(f'<div class="reel-item mono">{y}</div>' for y in years)
-    headline = _esc(spec.get("headline") or "")
+    raw_od_head = str(spec.get("headline") or "")
+    headline = _esc(raw_od_head)
     subline = _esc(spec.get("subline") or "")
     seal_text = _esc(spec.get("seal_text") or "NGHỊ QUYẾT 58/NQ-CP · CHÍNH THỨC GIẢI THỂ")
-    item_h = 104 if not is_vert else 96
+    od_bg_uri = _extract_frame_data_uri(
+        spec.get("video_path") or spec.get("photo_path"),
+        time_sec=float(spec.get("frame_sec") or 3.0),
+        width=1280,
+        blur_sigma=6.0,
+    )
+    item_h = 92 if not is_vert else 88
+    reel_px = (58 if len(raw_yr_disp) > 14 else 72) if not is_vert else 62
+    od_title_px = (52 if len(raw_od_head) > 22 else 66) if not is_vert else 56
     pad_x = 76 if is_vert else 88
+    pad_bot_od = 560 if is_vert else safe_bot_16x9
     body = f"""
-    <div class="od-wrap" style="padding:{180 if is_vert else 160}px {pad_x}px {600 if is_vert else 120}px;">
+    {f'<img src="{od_bg_uri}" class="od-bgimg" id="odBg" />' if od_bg_uri else ''}
+    <div class="od-wrap" style="padding:{155 if is_vert else 108}px {pad_x}px {pad_bot_od}px;">
       <div class="od-window"><div class="reel" id="reel">{reel_items}</div></div>
       <div class="od-rule"></div>
-      <div class="od-title sw-h1" id="odTitle">{headline}</div>
+      <div class="od-title sw-h1" id="odTitle" style="font-size:{od_title_px}px;">{headline}</div>
       <div class="od-sub sw-sub" id="odSub">{subline}</div>
       <div class="od-seal mono" id="odSeal"><span class="od-dot"></span>{seal_text}</div>
     </div>"""
     css = f"""
-    .od-wrap {{ position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:flex-start; text-align:left; }}
-    .od-window {{ height:{item_h}px; overflow:hidden; border-left:5px solid #E5AE44; padding-left:28px; margin-bottom:32px; }}
+    .od-bgimg {{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.30; z-index:1; }}
+    .od-wrap {{ position:absolute; inset:0; z-index:10; display:flex; flex-direction:column; justify-content:center; align-items:flex-start; text-align:left; overflow:hidden; }}
+    .od-window {{ height:{item_h}px; overflow:hidden; border-left:5px solid #E5AE44; padding-left:24px; margin-bottom:22px; flex-shrink:0; }}
     .reel {{ display:flex; flex-direction:column; will-change:transform; }}
-    .reel-item {{ height:{item_h}px; display:flex; align-items:center; font-size:{84 if not is_vert else 74}px; font-weight:700; color:#FAF8F3; letter-spacing:-0.02em; }}
-    .od-rule {{ width:100%; height:1px; background:#2A3E57; margin-bottom:32px; }}
-    .od-title {{ font-size:{82 if not is_vert else 66}px; color:#FAF8F3; opacity:0; }}
-    .od-sub {{ margin-top:18px; font-size:{27 if not is_vert else 25}px; color:#A7B7C9; max-width:1100px; opacity:0; }}
-    .od-seal {{ margin-top:34px; display:inline-flex; align-items:center; gap:12px; padding:12px 22px;
-                border:1.5px solid #E5AE44; color:#FAF8F3; background:#1E324B;
-                font-size:{17 if not is_vert else 16}px; font-weight:600; letter-spacing:0.12em; opacity:0; }}
+    .reel-item {{ height:{item_h}px; display:flex; align-items:center; font-size:{reel_px}px; font-weight:700; color:#FAF8F3; letter-spacing:-0.02em; }}
+    .od-rule {{ width:100%; height:1px; background:#2A3E57; margin-bottom:22px; flex-shrink:0; }}
+    .od-title {{ color:#FAF8F3; line-height:1.16; opacity:0; }}
+    .od-sub {{ margin-top:14px; font-size:{24 if not is_vert else 23}px; color:#C4D1DF; max-width:1100px; line-height:1.42; opacity:0; }}
+    .od-seal {{ margin-top:24px; display:inline-flex; align-items:center; gap:12px; padding:10px 20px;
+                border:1.5px solid #E5AE44; color:#FAF8F3; background:rgba(30,50,75,0.92);
+                font-size:{16 if not is_vert else 15}px; font-weight:600; letter-spacing:0.08em; opacity:0; }}
     .od-dot {{ width:8px; height:8px; background:#E5AE44; display:inline-block; }}
     """
     n_steps = max(1, len(years) - 1)
@@ -1643,6 +1684,7 @@ def render_batch_from_json(
                     "height": h,
                     "duration_sec": dur,
                     "template": item.get("template"),
+                    "has_media_backdrop": bool(item.get("video_path") or item.get("photo_path")),
                     "engine": "editorial_harmony_v3_2",
                 }
                 (out_slot_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")

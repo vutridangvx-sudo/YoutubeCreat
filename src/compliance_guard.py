@@ -196,7 +196,8 @@ ANALYTICAL_MARKERS_VI = [
 ]
 
 
-def probe_video_dims_safe(video_path: Path) -> tuple[int, int]:
+def probe_video_stream_safe(video_path: Path) -> tuple[int, int, float]:
+    """Return (width, height, fps) for the first video stream, or (0, 0, 0.0) on failure."""
     try:
         res = subprocess.run(
             [
@@ -206,19 +207,35 @@ def probe_video_dims_safe(video_path: Path) -> tuple[int, int]:
                 "-select_streams",
                 "v:0",
                 "-show_entries",
-                "stream=width,height",
+                "stream=width,height,r_frame_rate",
                 "-of",
-                "csv=p=0:s=x",
+                "csv=p=0:s=,",
                 str(video_path),
             ],
             capture_output=True,
             text=True,
             check=True,
         )
-        parts = res.stdout.strip().split("x")
-        return int(parts[0]), int(parts[1])
+        line = res.stdout.strip().splitlines()[0]
+        parts = [x.strip() for x in line.split(",")]
+        w = int(parts[0])
+        h = int(parts[1])
+        fps = 0.0
+        if len(parts) >= 3 and parts[2]:
+            if "/" in parts[2]:
+                num_s, den_s = parts[2].split("/", 1)
+                den = float(den_s)
+                fps = float(num_s) / den if den > 0 else 0.0
+            else:
+                fps = float(parts[2])
+        return w, h, fps
     except Exception:
-        return 0, 0
+        return 0, 0, 0.0
+
+
+def probe_video_dims_safe(video_path: Path) -> tuple[int, int]:
+    w, h, _ = probe_video_stream_safe(video_path)
+    return w, h
 
 
 def probe_duration_safe(video_path: Path) -> float:
@@ -965,18 +982,22 @@ def audit_script_plan(plan_path: Path, out_json: Path | None = None) -> dict[str
         )
         score -= 6.0
 
-    # 2b. Source Resolution & Anti-Blur Gate (blocks 360p/480p SD sources & <1080p full_vertical landscape blowups)
+    # 2b. Source Resolution, Anti-Blur, Anti-Shake, Black-Bar & Frame-Stutter Gate
     res_ok = True
     res_details: list[str] = []
     src_dims_map: dict[str, tuple[int, int]] = {}
+    src_fps_map: dict[str, float] = {}
+    src_shot_index_map: dict[str, list[dict[str, Any]]] = {}
+    src_is_generated_map: dict[str, bool] = {}
     for src_p in per_source_used_sec:
         if src_p.startswith(virtual_prefixes):
             continue
         p_obj = Path(src_p)
         if not p_obj.exists():
             continue
-        w_px, h_px = probe_video_dims_safe(p_obj)
+        w_px, h_px, fps_val = probe_video_stream_safe(p_obj)
         src_dims_map[src_p] = (w_px, h_px)
+        src_fps_map[src_p] = fps_val
         res_details.append(f"{p_obj.parent.name}:{w_px}x{h_px}")
         short_side = min(w_px, h_px)
         if 0 < short_side < 720:
@@ -986,6 +1007,105 @@ def audit_script_plan(plan_path: Path, out_json: Path | None = None) -> dict[str
             )
             res_ok = False
             score -= 25
+
+        mf_path = p_obj.parent / "manifest.json"
+        is_gen_src = p_obj.parent.name.startswith("source_gfx_")
+        if mf_path.is_file():
+            try:
+                mf_data = json.loads(mf_path.read_text(encoding="utf-8"))
+                st_low = str(mf_data.get("source_type") or "").strip().lower()
+                if st_low.startswith(("generated_", "synthetic")) or is_trusted_generated_manifest(mf_data)[0]:
+                    is_gen_src = True
+            except (OSError, ValueError, TypeError):
+                is_gen_src = p_obj.parent.name.startswith("source_gfx_")
+        src_is_generated_map[src_p] = is_gen_src
+
+        idx_path = p_obj.parent / "shot_index.json"
+        if not is_gen_src and idx_path.is_file():
+            try:
+                idx_data = json.loads(idx_path.read_text(encoding="utf-8"))
+                if isinstance(idx_data.get("shots"), list):
+                    src_shot_index_map[src_p] = idx_data["shots"]
+            except (OSError, ValueError, TypeError):
+                src_shot_index_map[src_p] = []
+
+    stutter_reported = 0
+    hygiene_reported = 0
+    for idx, cl in enumerate(clips, 1):
+        raw_src = str(cl.get("source_video_path") or default_src or "").strip()
+        if not raw_src or raw_src.startswith(virtual_prefixes):
+            continue
+        src_p = str(Path(raw_src).resolve())
+        if src_is_generated_map.get(src_p, False):
+            continue
+        slot_label = Path(src_p).parent.name
+        spd_val = float(cl.get("speed") or 1.0)
+        fps_val = src_fps_map.get(src_p, 0.0)
+
+        # Block aggressive slow-motion (<0.75x) on <48fps real B-roll without motion interpolation (prevents 12-15fps judder)
+        if 0.0 < fps_val < 48.0 and 0.0 < spd_val < 0.75 and not bool(cl.get("motion_interpolate")):
+            eff_fps = fps_val * spd_val
+            if stutter_reported < 8:
+                hard_violations.append(
+                    f"LÀM CHẬM GÂY GIẬT KHUNG HÌNH (Frame-Stutter Gate) tại Clip #{idx} ('{slot_label}'): "
+                    f"speed={spd_val:.2f} trên nguồn {fps_val:.1f}fps làm tốc độ khung hình tụt còn {eff_fps:.1f}fps (< 18fps gây giật/rung nặng)! "
+                    f"Hãy giữ speed >= 0.75 và bổ sung thêm shot B-roll thay vì kéo giãn clip."
+                )
+            stutter_reported += 1
+            res_ok = False
+            score -= 8
+
+        # Cross-check indexed shot hygiene (`is_blurry`, `is_shaky`, `has_black_bars`) from `shot_index.json`
+        idx_shots = src_shot_index_map.get(src_p)
+        if idx_shots:
+            c_st = float(cl.get("start") or 0.0)
+            c_en = float(cl.get("end") or (c_st + float(cl.get("duration_sec") or 3.0)))
+            c_mid = 0.5 * (c_st + c_en)
+            matched_sh = None
+            for cand_sh in idx_shots:
+                if float(cand_sh.get("start") or 0.0) <= c_mid <= float(cand_sh.get("end") or 0.0):
+                    matched_sh = cand_sh
+                    break
+            if matched_sh is not None:
+                if bool(matched_sh.get("is_blurry")):
+                    if hygiene_reported < 10:
+                        hard_violations.append(
+                            f"SHOT B-ROLL BỊ MỜ / OUT-OF-FOCUS tại Clip #{idx} ('{slot_label}' {c_st:.1f}-{c_en:.1f}s, "
+                            f"sharpness={float(matched_sh.get('sharpness_score') or 0.0):.1f} < 45.0) — bắt buộc thay bằng đoạn B-roll sắc nét!"
+                        )
+                    hygiene_reported += 1
+                    res_ok = False
+                    score -= 10
+                if bool(matched_sh.get("has_black_bars")):
+                    if hygiene_reported < 10:
+                        hard_violations.append(
+                            f"SHOT DÍNH VIỀN ĐEN PILLARBOX/LETTERBOX (4:3) tại Clip #{idx} ('{slot_label}' {c_st:.1f}-{c_en:.1f}s) — "
+                            f"bắt buộc crop full khung 16:9 hoặc thay nguồn chuẩn 16:9!"
+                        )
+                    hygiene_reported += 1
+                    res_ok = False
+                    score -= 10
+                has_new_jitter = "jitter_accel_score" in matched_sh
+                shake_val = float(matched_sh.get("camera_shake_score") or 0.0)
+                is_true_shake = (
+                    bool(matched_sh.get("is_shaky"))
+                    if has_new_jitter
+                    else (shake_val >= 16.0)
+                )
+                if is_true_shake:
+                    if hygiene_reported < 10:
+                        hard_violations.append(
+                            f"SHOT B-ROLL BỊ RUNG LẮC CẦM TAY (Anti-Shake Gate) tại Clip #{idx} ('{slot_label}' {c_st:.1f}-{c_en:.1f}s, "
+                            f"camera_shake={shake_val:.1f}, jitter_accel={float(matched_sh.get('jitter_accel_score') or 0.0):.1f}) — "
+                            f"cấm đưa cảnh quay cầm tay rung giật vào video xuất bản; hãy đổi sang đoạn máy quay cố định/gimbal!"
+                        )
+                    hygiene_reported += 1
+                    res_ok = False
+                    score -= 10
+    if stutter_reported > 8:
+        hard_violations.append(f"... và {stutter_reported - 8} clip khác cũng vi phạm Frame-Stutter Gate (speed < 0.75 trên nguồn < 48fps).")
+    if hygiene_reported > 10:
+        hard_violations.append(f"... và {hygiene_reported - 10} lỗi chất lượng B-roll khác (rung / mờ / viền đen) từ shot_index.json.")
 
     clean_kin = bool(plan.get("clean_kinetic_style", False))
     if video_format != "long_16x9":

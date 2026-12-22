@@ -2711,7 +2711,7 @@ def render_plan_verification_sheets(
     card_h = img_h + info_h
     pad = 18
     global_topic = str(plan.get("topic") or plan.get("title") or (plan.get("title_options") or [""])[0] or "").strip()
-    hdr_h = 84 if global_topic else 56
+    hdr_h = 112 if blind else (84 if global_topic else 56)
     canvas_w = cols * card_w + (cols + 1) * pad
     canvas_h = hdr_h + rows_per_page * card_h + (rows_per_page + 1) * pad
 
@@ -2744,6 +2744,18 @@ def render_plan_verification_sheets(
             font=_load_pil_font(17, bold=False, text=topic_line),
             fill=(130, 220, 255),
         )
+        if blind:
+            fail_rule_line = (
+                "HARD FAIL: (1) Chain-link fence/mesh/window pillar obstructing view "
+                "(2) 4:3 black pillarbox/letterbox bars (3) Clipped header or bottom telop overlap "
+                "(4) Opaque text/chapter slide in 0-15s Cold Open!"
+            )
+            dr.text(
+                (pad, 78),
+                fail_rule_line,
+                font=_load_pil_font(15, bold=True, text=fail_rule_line),
+                fill=(255, 160, 122),
+            )
 
         for idx, card in enumerate(chunk):
             r = idx // cols
@@ -2828,6 +2840,12 @@ def render_plan_verification_sheets(
         "sheets": sheet_paths,
         "shot_hashes": all_shot_hashes,
         "shot_keys": [f"{c['scene_id']}:{c['source_name']}:{c['start']}-{c['end']}" for c in shot_cards],
+        "qa_hard_fail_rules": [
+            "Foreground obstruction: chain-link fence, wire mesh, dirty train window frame, or utility pole blocking main subject",
+            "Aspect defect: 4:3 pillarbox or letterbox black bars inside 16:9 / 9:16 frame",
+            "Graphic layout defect: top headline clipped/touching topbar rule or bottom box colliding with burned-in telop zone",
+            "Cold Open defect: opaque flat dark-navy chapter_card / text slide in 0-15s of Video-First channels",
+        ],
     }
     manifest_name = "blind_verify_manifest.json" if blind else "verify_manifest.json"
     (out_dir / manifest_name).write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
