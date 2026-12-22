@@ -255,12 +255,11 @@ pub fn format_vi_number(val: f64, decimals: usize) -> String {
     } else {
         grouped
     };
-    if let Some(d) = dec_part {
-        if decimals > 0 {
+    if let Some(d) = dec_part
+        && decimals > 0 {
             res.push(',');
             res.push_str(d);
         }
-    }
     res
 }
 

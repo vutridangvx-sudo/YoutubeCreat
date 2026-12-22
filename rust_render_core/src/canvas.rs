@@ -8,6 +8,7 @@ use cosmic_text::{
     Align, Attrs, Buffer, Color as CtColor, Family, FontSystem, Metrics, Shaping, SwashCache, Weight,
     fontdb,
 };
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use tiny_skia::{
@@ -62,8 +63,8 @@ pub fn shared_font_db(custom_dir: Option<&Path>, include_cjk: bool) -> Arc<fontd
 
 fn build_font_db(fonts_dir: &Path, include_cjk: bool) -> fontdb::Database {
     let mut db = fontdb::Database::new();
-    if fonts_dir.is_dir() {
-        if let Ok(entries) = std::fs::read_dir(fonts_dir) {
+    if fonts_dir.is_dir()
+        && let Ok(entries) = std::fs::read_dir(fonts_dir) {
             for entry in entries.flatten() {
                 let p = entry.path();
                 let ext_ok = p
@@ -86,7 +87,6 @@ fn build_font_db(fonts_dir: &Path, include_cjk: bool) -> fontdb::Database {
                 let _ = db.load_font_file(&p);
             }
         }
-    }
     if include_cjk {
         // Single-file Korean Hangul fallback on Windows only when CJK/Hangul codepoints exist
         for win_fallback in [r"C:\Windows\Fonts\malgunbd.ttf", r"C:\Windows\Fonts\malgun.ttf"] {
@@ -117,6 +117,49 @@ impl TextEngine {
             swash_cache,
         }
     }
+}
+
+struct WorkerRenderCtx {
+    db_ptr: usize,
+    width: u32,
+    height: u32,
+    surface: RenderSurface,
+    text_engine: TextEngine,
+}
+
+thread_local! {
+    static WORKER_RENDER_CTX: RefCell<Option<WorkerRenderCtx>> = const { RefCell::new(None) };
+}
+
+/// Executes `f` with a thread-local `(RenderSurface, TextEngine)` cache so `fontdb` is cloned
+/// at most once per Rayon worker thread instead of once per frame.
+pub fn with_worker_ctx<R>(
+    font_db: &Arc<fontdb::Database>,
+    width: u32,
+    height: u32,
+    f: impl FnOnce(&mut RenderSurface, &mut TextEngine) -> R,
+) -> R {
+    let db_key = Arc::as_ptr(font_db) as usize;
+    WORKER_RENDER_CTX.with(|cell| {
+        let mut cached = cell.borrow_mut().take();
+        let needs_reinit = match cached.as_ref() {
+            Some(ctx) => ctx.db_ptr != db_key || ctx.width != width || ctx.height != height,
+            None => true,
+        };
+        if needs_reinit {
+            cached = Some(WorkerRenderCtx {
+                db_ptr: db_key,
+                width,
+                height,
+                surface: RenderSurface::new(width, height),
+                text_engine: TextEngine::new(font_db),
+            });
+        }
+        let mut ctx = cached.expect("initialized worker render ctx");
+        let out = f(&mut ctx.surface, &mut ctx.text_engine);
+        *cell.borrow_mut() = Some(ctx);
+        out
+    })
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -235,6 +278,7 @@ impl RenderSurface {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn stroke_rect_borders(
         &mut self,
         x: f32,
@@ -332,6 +376,7 @@ impl RenderSurface {
 
     /// Shapes & rasterizes multi-script text (`Be Vietnam Pro`, `IBM Plex Mono`, CJK fallback)
     /// with optional `ClipBox` for clean Masked Waterfall reveals.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_text(
         &mut self,
         text_engine: &mut TextEngine,
@@ -386,11 +431,10 @@ impl RenderSurface {
                     let py = oy + gy + dy;
                     for dx in 0..(gw as i32) {
                         let px = ox + gx + dx;
-                        if let Some(cb) = clip {
-                            if !cb.contains(px, py) {
+                        if let Some(cb) = clip
+                            && !cb.contains(px, py) {
                                 continue;
                             }
-                        }
                         self.blend_pixel(px, py, px_color);
                     }
                 }
@@ -406,6 +450,7 @@ impl RenderSurface {
 
     /// Draws Layers 1, 2 & Masthead of `EditorialCanvas.tsx` (tactile ground, radial paper/obsidian glow,
     /// top accent strip, masthead header bar) and returns `(content_opacity, content_translate_y)`.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_editorial_canvas_base(
         &mut self,
         text_engine: &mut TextEngine,
@@ -453,8 +498,10 @@ impl RenderSurface {
                 SpreadMode::Pad,
                 Transform::identity(),
             ) {
-                let mut paint = Paint::default();
-                paint.shader = shader;
+                let paint = Paint {
+                    shader,
+                    ..Paint::default()
+                };
                 if let Some(rect) = Rect::from_xywh(0.0, 0.0, w, h) {
                     self.pixmap
                         .fill_rect(rect, &paint, Transform::identity(), None);

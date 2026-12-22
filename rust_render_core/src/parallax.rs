@@ -65,7 +65,7 @@ pub fn load_rgb_image(path: &Path) -> Result<RgbImage, String> {
             png::ColorType::Rgb => bytes.to_vec(),
             png::ColorType::Rgba => {
                 let mut out = Vec::with_capacity(w * h * 3);
-                for px in bytes.chunks_exact(4) {
+                for px in bytes.as_chunks::<4>().0 {
                     out.extend_from_slice(&[px[0], px[1], px[2]]);
                 }
                 out
@@ -79,7 +79,7 @@ pub fn load_rgb_image(path: &Path) -> Result<RgbImage, String> {
             }
             png::ColorType::GrayscaleAlpha => {
                 let mut out = Vec::with_capacity(w * h * 3);
-                for px in bytes.chunks_exact(2) {
+                for px in bytes.as_chunks::<2>().0 {
                     out.extend_from_slice(&[px[0], px[0], px[0]]);
                 }
                 out
@@ -98,8 +98,8 @@ pub fn load_rgb_image(path: &Path) -> Result<RgbImage, String> {
     if ext == "jpg" || ext == "jpeg" {
         let raw = std::fs::read(path).map_err(|e| e.to_string())?;
         let mut dec = JpegDecoder::new(Cursor::new(&raw));
-        if let Ok(pixels) = dec.decode() {
-            if let Some(info) = dec.info() {
+        if let Ok(pixels) = dec.decode()
+            && let Some(info) = dec.info() {
                 let w = info.width as usize;
                 let h = info.height as usize;
                 let ch = pixels.len() / (w * h).max(1);
@@ -121,7 +121,6 @@ pub fn load_rgb_image(path: &Path) -> Result<RgbImage, String> {
                     });
                 }
             }
-        }
     }
 
     decode_via_ffmpeg(path)
@@ -252,9 +251,9 @@ pub fn estimate_or_load_depth(
     off_y: usize,
     depth_map_path: Option<&Path>,
 ) -> (Vec<f32>, String) {
-    if let Some(dp) = depth_map_path {
-        if dp.is_file() {
-            if let Ok(d_img) = load_rgb_image(dp) {
+    if let Some(dp) = depth_map_path
+        && dp.is_file()
+            && let Ok(d_img) = load_rgb_image(dp) {
                 let resized = cover_resize_rgb(&d_img, overscanned.width, overscanned.height);
                 let mut cropped = vec![0.0_f32; out_w * out_h];
                 for y in 0..out_h {
@@ -268,8 +267,6 @@ pub fn estimate_or_load_depth(
                 box_blur_f32(&mut cropped, out_w, out_h, 5);
                 return (cropped, dp.to_string_lossy().to_string());
             }
-        }
-    }
 
     // Compute on 1/4 grid for instant smoothness + edge saliency + horizon + radial prior
     let sw = (out_w / 4).max(32);
@@ -535,41 +532,27 @@ pub fn render_parallax_mp4(
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
 
+    let mut ff_args: Vec<String> = vec![
+        "-y".into(),
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-f".into(),
+        "rawvideo".into(),
+        "-pix_fmt".into(),
+        "rgba".into(),
+        "-s".into(),
+        format!("{cw}x{ch}"),
+        "-r".into(),
+        fps_val.to_string(),
+        "-i".into(),
+        "pipe:0".into(),
+        "-an".into(),
+    ];
+    ff_args.extend(crate::pipeline::h264_mp4_encode_args(fps_val, "16", "17", true));
+    ff_args.push(out_mp4.to_string_lossy().to_string());
     let mut child = Command::new("ffmpeg")
-        .args([
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgba",
-            "-s",
-            &format!("{cw}x{ch}"),
-            "-r",
-            &fps_val.to_string(),
-            "-i",
-            "pipe:0",
-            "-an",
-            "-vf",
-            "setsar=1,scale=in_range=full:out_range=tv,format=yuv420p",
-            "-color_range",
-            "tv",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "16",
-            "-g",
-            &fps_val.to_string(),
-            "-video_track_timescale",
-            "30000",
-            "-movflags",
-            "+faststart",
-            &out_mp4.to_string_lossy(),
-        ])
+        .args(&ff_args)
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

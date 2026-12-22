@@ -24,6 +24,7 @@ import json
 import math
 import os
 import queue
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Iterator
@@ -1261,14 +1262,19 @@ def render_map_preview_png(
     if selected in ("auto", "rust"):
         rust_ok, _ = is_rust_render_ready(auto_build=False)
         if rust_ok or selected == "rust":
-            render_rust_map_still(
-                spec,
-                out_png,
-                progress=progress,
-                width=int(canvas_size[0]),
-                height=int(canvas_size[1]),
-            )
-            return out_png
+            try:
+                render_rust_map_still(
+                    spec,
+                    out_png,
+                    progress=progress,
+                    width=int(canvas_size[0]),
+                    height=int(canvas_size[1]),
+                )
+                return out_png
+            except Exception as exc:
+                if selected == "rust":
+                    raise
+                print(f"[map_animator] rust still fallback to Playwright: {exc}", file=sys.stderr)
     def _run() -> Path:
         from playwright.sync_api import sync_playwright
 

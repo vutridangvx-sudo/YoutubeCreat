@@ -445,33 +445,75 @@ def parse_utc_offset(raw: str | None, default: dt.timedelta = VN_OFFSET) -> dt.t
     return sign * dt.timedelta(hours=int(m.group(2)), minutes=int(m.group(3)))
 
 
+_MARKET_DEFAULT_SCHEDULE: dict[str, dict[str, Any]] = {
+    "ja": {"offset": "+09:00", "long": (19, 30), "short": (18, 30)},
+    "ko": {"offset": "+09:00", "long": (19, 30), "short": (18, 30)},
+    "pl": {"offset": "+01:00", "long": (18, 30), "short": (16, 30), "sleep_long": (21, 30)},
+    "de": {"offset": "+01:00", "long": (18, 30), "short": (16, 30), "sleep_long": (21, 30)},
+    "vi": {"offset": "+07:00", "long": (19, 30), "short": (11, 30)},
+}
+
+
 def get_stream_schedule(channel_cfg: dict[str, Any] | None, stream_type: str) -> dict[str, Any] | None:
-    """Return normalized `{offset, times[(h,m)], weekdays{0..6}}` or None when the channel has no schedule."""
-    sched = ((channel_cfg or {}).get("publish_policy") or {}).get("schedule")
-    if not isinstance(sched, dict):
-        return None
-    stream_cfg = sched.get(stream_type)
-    if not isinstance(stream_cfg, dict):
-        return None
-    times: list[tuple[int, int]] = []
-    for raw_t in stream_cfg.get("times") or []:
-        m = _TIME_RE.match(str(raw_t).strip())
-        if not m:
-            raise ValueError(f"publish_policy.schedule.{stream_type}.times chứa giờ không hợp lệ: '{raw_t}' (dạng HH:MM).")
-        times.append((int(m.group(1)), int(m.group(2))))
-    if not times:
-        return None
-    weekdays: set[int] = set()
-    for raw_d in stream_cfg.get("weekdays") or []:
-        d = str(raw_d).strip().lower()[:3]
-        if d not in WEEKDAY_NAMES:
-            raise ValueError(f"publish_policy.schedule.{stream_type}.weekdays chứa ngày không hợp lệ: '{raw_d}'.")
-        weekdays.add(WEEKDAY_NAMES.index(d))
-    return {
-        "offset": parse_utc_offset(stream_cfg.get("utc_offset") or sched.get("utc_offset")),
-        "times": sorted(set(times)),
-        "weekdays": weekdays or set(range(7)),
-    }
+    """Return normalized `{offset, times[(h,m)], weekdays{0..6}, source}` or None.
+
+    Prefers `publish_policy.schedule` (canonical spec) and falls back cleanly to legacy
+    `growth_review.weekly.<stream_type>` integer weekday arrays (`0=mon..6=sun`).
+    """
+    cfg = channel_cfg or {}
+    sched = (cfg.get("publish_policy") or {}).get("schedule")
+    if isinstance(sched, dict):
+        stream_cfg = sched.get(stream_type)
+        if isinstance(stream_cfg, dict):
+            times: list[tuple[int, int]] = []
+            for raw_t in stream_cfg.get("times") or []:
+                m = _TIME_RE.match(str(raw_t).strip())
+                if not m:
+                    raise ValueError(
+                        f"publish_policy.schedule.{stream_type}.times chứa giờ không hợp lệ: '{raw_t}' (dạng HH:MM)."
+                    )
+                times.append((int(m.group(1)), int(m.group(2))))
+            if not times:
+                return None
+            weekdays: set[int] = set()
+            for raw_d in stream_cfg.get("weekdays") or []:
+                d = str(raw_d).strip().lower()[:3]
+                if d not in WEEKDAY_NAMES:
+                    raise ValueError(
+                        f"publish_policy.schedule.{stream_type}.weekdays chứa ngày không hợp lệ: '{raw_d}'."
+                    )
+                weekdays.add(WEEKDAY_NAMES.index(d))
+            return {
+                "offset": parse_utc_offset(stream_cfg.get("utc_offset") or sched.get("utc_offset")),
+                "times": sorted(set(times)),
+                "weekdays": weekdays or set(range(7)),
+                "source": "publish_policy.schedule",
+            }
+
+    weekly = (cfg.get("growth_review") or {}).get("weekly")
+    if isinstance(weekly, dict) and isinstance(weekly.get(stream_type), list) and weekly[stream_type]:
+        mkt = str(cfg.get("target_market") or "vi").strip().lower()
+        defaults = _MARKET_DEFAULT_SCHEDULE.get(mkt, _MARKET_DEFAULT_SCHEDULE["vi"])
+        ck = ((cfg.get("pipeline_profile") or {}).get("companion_kit") or {})
+        is_sleep = str(ck.get("companion_short_policy") or "") == "optional_sleep_safe"
+        t_key = "sleep_long" if (stream_type == "long" and is_sleep and "sleep_long" in defaults) else stream_type
+        hh_mm = defaults.get(t_key, defaults["long"])
+        w_days: set[int] = set()
+        for d_raw in weekly[stream_type]:
+            if isinstance(d_raw, int) and 0 <= d_raw <= 6:
+                w_days.add(d_raw)
+            else:
+                d_tok = str(d_raw).strip().lower()[:3]
+                if d_tok in WEEKDAY_NAMES:
+                    w_days.add(WEEKDAY_NAMES.index(d_tok))
+        if w_days:
+            return {
+                "offset": parse_utc_offset(str(defaults["offset"])),
+                "times": [hh_mm],
+                "weekdays": w_days,
+                "source": "growth_review.weekly",
+            }
+    return None
 
 
 def next_configured_slot_vn(

@@ -265,6 +265,27 @@ def validate_all_configs(check_skills: bool = True) -> dict[str, Any]:
         if json.loads(default_dna_p.read_text(encoding="utf-8")) != json.loads(tech_p.read_text(encoding="utf-8")):
             errors.append("config/channel_dna.json bị lệch với config/channels/tech_decode.json")
 
+    # Validate unified publish schedule schema (`publish_policy.schedule` with `growth_review.weekly` fallback)
+    try:
+        from publish_review_queue import get_stream_schedule
+
+        for cid in channel_ids:
+            cfg_p = CHANNELS_DIR / f"{cid}.json"
+            if not cfg_p.is_file():
+                continue
+            c_data = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+            for st_k in ("long", "short"):
+                try:
+                    sc = get_stream_schedule(c_data, st_k)
+                    if sc and sc.get("source") == "growth_review.weekly":
+                        warnings.append(
+                            f"{cid}: đang dùng lịch legacy `growth_review.weekly.{st_k}` (nên chuyển dần sang `publish_policy.schedule`)."
+                        )
+                except ValueError as s_exc:
+                    errors.append(f"{cid}: lỗi lịch đăng `{st_k}` -> {s_exc}")
+    except Exception as sch_exc:
+        errors.append(f"Không kiểm tra được schema lịch đăng kênh: {sch_exc}")
+
     # Check active workspace skills & global router skill
     if check_skills and SKILLS_DIR.is_dir():
         for sk_md in sorted(SKILLS_DIR.glob("*/SKILL.md")):
@@ -820,7 +841,10 @@ def cmd_gate_plan(args: argparse.Namespace) -> int:
         audit_cmd.append("--require-blind-qa")
     _run_cmd(audit_cmd)
     _run_cmd([py, str(SRC_DIR / "compliance_guard.py"), "--channel", args.channel, "audit-plan", "--plan", str(plan_p), "--strict-exit"])
-    _run_cmd([py, str(SRC_DIR / "packaging_guard.py"), "--plan", str(plan_p)])
+    _run_cmd([py, str(SRC_DIR / "packaging_guard.py"), "--plan", str(plan_p), "--strict-exit", "--min-score", "80"])
+    dna_gp = load_channel_dna(args.channel)
+    if str(dna_gp.get("target_market") or "").strip().lower() == "ja":
+        _run_cmd([py, str(SRC_DIR / "ja_reading_audit.py"), "--plan", str(plan_p), "--channel", args.channel, "--strict-exit"])
 
     # Auto-run localized anti-overflow & shared catalog sovereignty validator + visual mix audit
     try:

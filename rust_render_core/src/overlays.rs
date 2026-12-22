@@ -264,8 +264,8 @@ impl PreparedOverlay {
         let dy = (1.0 - p_in) * 20.0 * scale;
 
         // Directional soft readability scrim over live B-roll when transparent
-        if !self.is_solid_card {
-            if let Some(shader) = LinearGradient::new(
+        if !self.is_solid_card
+            && let Some(shader) = LinearGradient::new(
                 Point::from_xy(0.0, if is_vert { 0.0 } else { hf * 0.5 }),
                 Point::from_xy(if is_vert { 0.0 } else { wf * 0.72 }, if is_vert { hf * 0.56 } else { hf * 0.5 }),
                 vec![
@@ -275,15 +275,16 @@ impl PreparedOverlay {
                 SpreadMode::Pad,
                 Transform::identity(),
             ) {
-                let mut paint = Paint::default();
-                paint.shader = shader;
+                let paint = Paint {
+                    shader,
+                    ..Paint::default()
+                };
                 if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) {
                     surface
                         .pixmap
                         .fill_rect(rect, &paint, Transform::identity(), None);
                 }
             }
-        }
 
         let label = if !self.spec.label.trim().is_empty() {
             self.spec.label.trim()
@@ -688,10 +689,12 @@ impl PreparedOverlay {
                         (220.0 * op * p_arc) as u8,
                     ));
                     paint.anti_alias = true;
-                    let mut st = Stroke::default();
-                    st.width = 2.8 * scale;
-                    st.line_cap = LineCap::Round;
-                    st.dash = StrokeDash::new(vec![7.0 * scale, 5.0 * scale], 0.0);
+                    let st = Stroke {
+                        width: 2.8 * scale,
+                        line_cap: LineCap::Round,
+                        dash: StrokeDash::new(vec![7.0 * scale, 5.0 * scale], 0.0),
+                        ..Stroke::default()
+                    };
                     surface
                         .pixmap
                         .stroke_path(&apath, &paint, &st, Transform::identity(), None);
@@ -1024,6 +1027,7 @@ pub fn render_overlay_still_png(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_overlay_video_or_raw(
     raw_spec: &Value,
     duration_sec: f64,
@@ -1096,22 +1100,7 @@ pub fn render_overlay_video_or_raw(
                 "0".into(),
             ]);
         } else {
-            args.extend([
-                "-vf".into(),
-                "setsar=1,scale=in_range=full:out_range=tv,format=yuv420p".into(),
-                "-color_range".into(),
-                "tv".into(),
-                "-c:v".into(),
-                "libx264".into(),
-                "-preset".into(),
-                "fast".into(),
-                "-crf".into(),
-                "16".into(),
-                "-g".into(),
-                fps_val.to_string(),
-                "-video_track_timescale".into(),
-                "30000".into(),
-            ]);
+            args.extend(crate::pipeline::h264_mp4_encode_args(fps_val, "16", "17", false));
         }
         args.push(out_p.to_string_lossy().to_string());
         Some(
@@ -1141,34 +1130,33 @@ pub fn render_overlay_video_or_raw(
         let frames: Vec<Vec<u8>> = indices
             .into_par_iter()
             .map(|f_idx| {
-                let mut surf = RenderSurface::new(w, h);
-                let mut te = TextEngine::new(&font_db);
-                let base_t = (f_idx as f64) / (fps_val as f64);
-                let active_samples = if base_t >= 1.15 && base_t <= dur - 0.30 {
-                    1
-                } else {
-                    samples
-                };
-                if active_samples == 1 {
-                    ov.render_frame_rgba(&mut surf, &mut te, base_t, dur, f_idx)
-                } else {
-                    let mut subs = Vec::with_capacity(active_samples);
-                    for s_i in 0..active_samples {
-                        let frac = ((s_i as f64) + 0.5) / (active_samples as f64);
-                        let sub_t = ((f_idx as f64) + frac * shutter_span) / (fps_val as f64);
-                        subs.push(ov.render_frame_rgba(&mut surf, &mut te, sub_t, dur, f_idx));
+                crate::canvas::with_worker_ctx(&font_db, w, h, |surf, te| {
+                    let base_t = (f_idx as f64) / (fps_val as f64);
+                    let active_samples = if base_t >= 1.15 && base_t <= dur - 0.30 {
+                        1
+                    } else {
+                        samples
+                    };
+                    if active_samples == 1 {
+                        ov.render_frame_rgba(surf, te, base_t, dur, f_idx)
+                    } else {
+                        let mut subs = Vec::with_capacity(active_samples);
+                        for s_i in 0..active_samples {
+                            let frac = ((s_i as f64) + 0.5) / (active_samples as f64);
+                            let sub_t = ((f_idx as f64) + frac * shutter_span) / (fps_val as f64);
+                            subs.push(ov.render_frame_rgba(surf, te, sub_t, dur, f_idx));
+                        }
+                        blend_subframes_linear_light(&subs)
                     }
-                    blend_subframes_linear_light(&subs)
-                }
+                })
             })
             .collect();
 
         for rgba in &frames {
-            if let Some(ref mut child) = ff_child {
-                if let Some(ref mut stdin) = child.stdin {
+            if let Some(ref mut child) = ff_child
+                && let Some(ref mut stdin) = child.stdin {
                     let _ = stdin.write_all(rgba);
                 }
-            }
             if let Some(ref mut out_l) = stdout_lock {
                 out_l
                     .write_all(rgba)

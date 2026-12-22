@@ -325,10 +325,12 @@ def compute_batch_schedule_queue(
     """
     now = now_dt or dt.datetime.now()
     min_start = now + dt.timedelta(hours=2)
+    from publish_review_queue import VN_OFFSET, get_stream_schedule
+
     profile_path = CONFIG_CHANNELS_DIR / f"{channel_id}.json"
-    weekly = {}
+    ch_cfg: dict[str, Any] = {}
     if profile_path.is_file():
-        weekly = json.loads(profile_path.read_text(encoding="utf-8-sig")).get("growth_review", {}).get("weekly", {})
+        ch_cfg = json.loads(profile_path.read_text(encoding="utf-8-sig"))
 
     # Sort ready lists so Fast-Track / Hot episodes ALWAYS jump ahead of evergreen backlog
     sorted_longs = sorted(
@@ -383,9 +385,19 @@ def compute_batch_schedule_queue(
         st_key = "long" if is_long else "short"
         is_fast, prio_score, fast_reason = _read_episode_priority(ep)
         spec = _golden_hour_spec(channel_id, market, is_long=is_long)
-        if weekly.get(st_key):
-            spec = dict(spec, preferred_weekdays=weekly[st_key], cadence_days=1,
-                        market_tz_note=spec["market_tz_note"].split(" (")[0])
+        configured_sched = get_stream_schedule(ch_cfg, st_key)
+        if configured_sched:
+            shift_to_vn = VN_OFFSET - configured_sched["offset"]
+            loc_h, loc_m = configured_sched["times"][0]
+            vn_sample = dt.datetime(2026, 1, 5, loc_h, loc_m) + shift_to_vn
+            spec = dict(
+                spec,
+                vn_hour=vn_sample.hour,
+                vn_minute=vn_sample.minute,
+                preferred_weekdays=sorted(configured_sched["weekdays"]),
+                cadence_days=1,
+                market_tz_note=spec["market_tz_note"].split(" (")[0],
+            )
         cadence_step = max(1, int(spec.get("cadence_days") or 1))
 
         # Fast-track hot videos start searching right from TODAY (`now.date()`), preempting evergreen queue!

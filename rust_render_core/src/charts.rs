@@ -324,11 +324,10 @@ pub fn format_market_number(
         grouped.push(b as char);
     }
     let sign = if neg && grouped != "0" { "-" } else { "" };
-    if let Some(dp) = dec_p {
-        if decimals > 0 {
+    if let Some(dp) = dec_p
+        && decimals > 0 {
             return format!("{prefix}{sign}{grouped}{dec_sep}{dp}{suffix}");
         }
-    }
     format!("{prefix}{sign}{grouped}{suffix}")
 }
 
@@ -1037,8 +1036,8 @@ impl PreparedChart {
                 Value::Number(num) => num.to_string(),
                 _ => String::new(),
             };
-            if let Some(m_idx) = x_labels.iter().position(|l| l == &target_s) {
-                if exact_pos >= (m_idx as f64) {
+            if let Some(m_idx) = x_labels.iter().position(|l| l == &target_s)
+                && exact_pos >= (m_idx as f64) {
                     let mx = cx + cw * ((m_idx as f32) / ((n_pts - 1) as f32));
                     let m_col = Rgba::from_hex(&ms.color)
                         .map(|c| c.sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31)))
@@ -1060,7 +1059,6 @@ impl PreparedChart {
                         surface.draw_text(te, &ms.label, mx - bw * 0.5 + 9.0 * scale, cy + 5.0 * scale, 220.0 * scale, m_st, None);
                     }
                 }
-            }
         }
 
         // Series polylines + primary area gradient + endpoint pill
@@ -1095,8 +1093,8 @@ impl PreparedChart {
                     }
                     apb.line_to(pts[pts.len() - 1].0, base_y);
                     apb.close();
-                    if let Some(apath) = apb.finish() {
-                        if let Some(shader) = LinearGradient::new(
+                    if let Some(apath) = apb.finish()
+                        && let Some(shader) = LinearGradient::new(
                             Point::from_xy(0.0, cy),
                             Point::from_xy(0.0, base_y),
                             vec![
@@ -1106,13 +1104,14 @@ impl PreparedChart {
                             SpreadMode::Pad,
                             Transform::identity(),
                         ) {
-                            let mut paint = Paint::default();
-                            paint.shader = shader;
+                            let paint = Paint {
+                                shader,
+                                ..Paint::default()
+                            };
                             surface
                                 .pixmap
                                 .fill_path(&apath, &paint, FillRule::Winding, Transform::identity(), None);
                         }
-                    }
                 }
 
                 let mut lpb = PathBuilder::new();
@@ -1127,10 +1126,12 @@ impl PreparedChart {
                     let mut paint = Paint::default();
                     paint.set_color(SkColor::from_rgba8(col.r, col.g, col.b, (255.0 * op) as u8));
                     paint.anti_alias = true;
-                    let mut stroke = Stroke::default();
-                    stroke.width = (5.0 * scale).max(2.5);
-                    stroke.line_cap = LineCap::Round;
-                    stroke.line_join = LineJoin::Round;
+                    let stroke = Stroke {
+                        width: (5.0 * scale).max(2.5),
+                        line_cap: LineCap::Round,
+                        line_join: LineJoin::Round,
+                        ..Stroke::default()
+                    };
                     surface
                         .pixmap
                         .stroke_path(&lpath, &paint, &stroke, Transform::identity(), None);
@@ -1387,11 +1388,10 @@ impl PreparedChart {
         let mut col_of = vec![0_usize; n_nodes];
         for _ in 0..n_nodes.min(6) {
             for lk in &self.spec.links {
-                if let (Some(&u), Some(&v)) = (idx_map.get(lk.source.as_str()), idx_map.get(lk.target.as_str())) {
-                    if u != v && col_of[v] <= col_of[u] {
+                if let (Some(&u), Some(&v)) = (idx_map.get(lk.source.as_str()), idx_map.get(lk.target.as_str()))
+                    && u != v && col_of[v] <= col_of[u] {
                         col_of[v] = (col_of[u] + 1).min(4);
                     }
-                }
             }
         }
         let max_col = col_of.iter().copied().max().unwrap_or(1).max(1);
@@ -1512,6 +1512,7 @@ impl PreparedChart {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_dashed_line(
     surface: &mut RenderSurface,
     x0: f32,
@@ -1529,15 +1530,18 @@ fn draw_dashed_line(
         let mut paint = Paint::default();
         paint.set_color(SkColor::from_rgba8(col.r, col.g, col.b, col.a));
         paint.anti_alias = true;
-        let mut stroke = Stroke::default();
-        stroke.width = (width * scale).max(0.8);
-        stroke.dash = StrokeDash::new(vec![6.0 * scale, 5.0 * scale], 0.0);
+        let stroke = Stroke {
+            width: (width * scale).max(0.8),
+            dash: StrokeDash::new(vec![6.0 * scale, 5.0 * scale], 0.0),
+            ..Stroke::default()
+        };
         surface
             .pixmap
             .stroke_path(&path, &paint, &stroke, Transform::identity(), None);
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_arc_stroke(
     pixmap: &mut tiny_skia::Pixmap,
     cx: f32,
@@ -1567,9 +1571,11 @@ fn draw_arc_stroke(
         let mut paint = Paint::default();
         paint.set_color(SkColor::from_rgba8(col.r, col.g, col.b, col.a));
         paint.anti_alias = true;
-        let mut stroke = Stroke::default();
-        stroke.width = stroke_w;
-        stroke.line_cap = LineCap::Butt;
+        let stroke = Stroke {
+            width: stroke_w,
+            line_cap: LineCap::Butt,
+            ..Stroke::default()
+        };
         pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
     }
 }
@@ -1629,6 +1635,7 @@ pub fn render_chart_still_png(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_chart_video_or_raw(
     raw_spec: &Value,
     duration_sec: f64,
@@ -1708,24 +1715,7 @@ pub fn render_chart_video_or_raw(
                 "0".into(),
             ]);
         } else {
-            args.extend([
-                "-vf".into(),
-                "setsar=1,scale=in_range=full:out_range=tv,format=yuv420p".into(),
-                "-color_range".into(),
-                "tv".into(),
-                "-c:v".into(),
-                "libx264".into(),
-                "-preset".into(),
-                "fast".into(),
-                "-crf".into(),
-                "16".into(),
-                "-g".into(),
-                fps_val.to_string(),
-                "-video_track_timescale".into(),
-                "30000".into(),
-                "-movflags".into(),
-                "+faststart".into(),
-            ]);
+            args.extend(crate::pipeline::h264_mp4_encode_args(fps_val, "16", "17", true));
         }
         args.push(out_p.to_string_lossy().to_string());
         Some(
@@ -1755,36 +1745,35 @@ pub fn render_chart_video_or_raw(
         let frames: Vec<Vec<u8>> = indices
             .into_par_iter()
             .map(|f_idx| {
-                let mut surf = RenderSurface::new(w, h);
-                let mut te = TextEngine::new(&font_db);
-                let base_t = (f_idx as f64) / (fps_val as f64);
-                let active_samples = if base_t >= anim_dur && base_t <= dur - 0.30 {
-                    1
-                } else {
-                    samples
-                };
-                if active_samples == 1 {
-                    let pr = (base_t / anim_dur).clamp(0.0, 1.0);
-                    chart.render_frame_rgba(&mut surf, &mut te, pr, base_t, dur, f_idx)
-                } else {
-                    let mut subs = Vec::with_capacity(active_samples);
-                    for s_i in 0..active_samples {
-                        let frac = ((s_i as f64) + 0.5) / (active_samples as f64);
-                        let sub_t = ((f_idx as f64) + frac * shutter_span) / (fps_val as f64);
-                        let pr = (sub_t / anim_dur).clamp(0.0, 1.0);
-                        subs.push(chart.render_frame_rgba(&mut surf, &mut te, pr, sub_t, dur, f_idx));
+                crate::canvas::with_worker_ctx(&font_db, w, h, |surf, te| {
+                    let base_t = (f_idx as f64) / (fps_val as f64);
+                    let active_samples = if base_t >= anim_dur && base_t <= dur - 0.30 {
+                        1
+                    } else {
+                        samples
+                    };
+                    if active_samples == 1 {
+                        let pr = (base_t / anim_dur).clamp(0.0, 1.0);
+                        chart.render_frame_rgba(surf, te, pr, base_t, dur, f_idx)
+                    } else {
+                        let mut subs = Vec::with_capacity(active_samples);
+                        for s_i in 0..active_samples {
+                            let frac = ((s_i as f64) + 0.5) / (active_samples as f64);
+                            let sub_t = ((f_idx as f64) + frac * shutter_span) / (fps_val as f64);
+                            let pr = (sub_t / anim_dur).clamp(0.0, 1.0);
+                            subs.push(chart.render_frame_rgba(surf, te, pr, sub_t, dur, f_idx));
+                        }
+                        blend_subframes_linear_light(&subs)
                     }
-                    blend_subframes_linear_light(&subs)
-                }
+                })
             })
             .collect();
 
         for rgba in &frames {
-            if let Some(ref mut child) = ff_child {
-                if let Some(ref mut stdin) = child.stdin {
+            if let Some(ref mut child) = ff_child
+                && let Some(ref mut stdin) = child.stdin {
                     let _ = stdin.write_all(rgba);
                 }
-            }
             if let Some(ref mut out_l) = stdout_lock {
                 out_l
                     .write_all(rgba)

@@ -141,6 +141,8 @@ class AivisSpeechClient:
             return self._style_id
         spk = self.speaker
         if isinstance(spk, int) or (isinstance(spk, str) and spk.strip().isdigit()):
+            # Fail-fast: ensure engine is reachable before locking a numeric style_id
+            self.version()
             self._style_id = int(spk)
             self._style_label = f"style_id={self._style_id}"
             return self._style_id

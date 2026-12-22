@@ -26,6 +26,7 @@ import json
 import math
 import os
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Iterator
@@ -939,14 +940,19 @@ def render_web_chart_mp4_fast(
     if selected in ("auto", "rust") and mode in RUST_NATIVE_CHART_MODES:
         rust_ok, _ = is_rust_render_ready(auto_build=False)
         if rust_ok or selected == "rust":
-            render_rust_chart_media(
-                spec,
-                out_mp4,
-                duration_sec=duration_sec,
-                fps=fps,
-                canvas_size=canvas_size,
-            )
-            return out_mp4
+            try:
+                render_rust_chart_media(
+                    spec,
+                    out_mp4,
+                    duration_sec=duration_sec,
+                    fps=fps,
+                    canvas_size=canvas_size,
+                )
+                return out_mp4
+            except Exception as exc:
+                if selected == "rust":
+                    raise
+                print(f"[web_graphics] rust chart media fallback to Playwright: {exc}", file=sys.stderr)
 
     from hw_accel import video_encode_args
 
@@ -1014,13 +1020,18 @@ def render_web_chart_preview_png(
     if selected in ("auto", "rust") and mode in RUST_NATIVE_CHART_MODES:
         rust_ok, _ = is_rust_render_ready(auto_build=False)
         if rust_ok or selected == "rust":
-            render_rust_chart_still(
-                spec,
-                out_png,
-                progress=progress,
-                canvas_size=canvas_size,
-            )
-            return out_png
+            try:
+                render_rust_chart_still(
+                    spec,
+                    out_png,
+                    progress=progress,
+                    canvas_size=canvas_size,
+                )
+                return out_png
+            except Exception as exc:
+                if selected == "rust":
+                    raise
+                print(f"[web_graphics] rust chart still fallback to Playwright: {exc}", file=sys.stderr)
 
     cw, ch = canvas_size
     omit_bg = str(spec.get("theme") or "dark_editorial").strip().lower() == "transparent_overlay"

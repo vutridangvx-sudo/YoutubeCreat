@@ -1,32 +1,19 @@
 //! High-Throughput Multi-Core Render Pipeline (`rayon` + 180° Linear-Light Motion Blur
 //! + Zero-Disk-Temp FFmpeg stdin streaming to H.264 `timescale=30000` MP4 or VP9-Alpha WebM).
 
-use crate::canvas::{RenderSurface, TextEngine, shared_font_db, text_needs_cjk_fonts};
+use crate::canvas::{TextEngine, shared_font_db, text_needs_cjk_fonts, with_worker_ctx};
 use crate::compositions::{ParsedComposition, SelfHealReport};
 use crate::math::blend_subframes_linear_light;
 use crate::qa::{LoudnessTelemetry, PerceptualQaReport, evaluate_frame_batch};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::cell::RefCell;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
-
-struct WorkerCache {
-    db_ptr: usize,
-    width: u32,
-    height: u32,
-    surface: RenderSurface,
-    text_engine: TextEngine,
-}
-
-thread_local! {
-    static WORKER_CTX: RefCell<Option<WorkerCache>> = const { RefCell::new(None) };
-}
 
 #[derive(Clone, Debug)]
 pub struct RenderJobConfig {
@@ -63,7 +50,14 @@ pub struct RenderJobResult {
     pub perceptual_qa: PerceptualQaReport,
 }
 
-fn nvenc_available() -> bool {
+pub fn nvenc_available() -> bool {
+    let forced = std::env::var("SVP_ENCODER")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if forced == "libx264" || forced == "cpu" {
+        return false;
+    }
     static HAS_NVENC: OnceLock<bool> = OnceLock::new();
     *HAS_NVENC.get_or_init(|| {
         let probe = Command::new("ffmpeg")
@@ -88,7 +82,49 @@ fn nvenc_available() -> bool {
     })
 }
 
+/// Shared H.264 MP4 FFmpeg encoder arguments respecting `SVP_ENCODER` and NVENC availability.
+pub fn h264_mp4_encode_args(fps_val: u32, crf_cpu: &str, cq_nvenc: &str, faststart: bool) -> Vec<String> {
+    let mut args = vec![
+        "-vf".into(),
+        "setsar=1,scale=in_range=full:out_range=tv,format=yuv420p".into(),
+        "-color_range".into(),
+        "tv".into(),
+    ];
+    if nvenc_available() {
+        args.extend([
+            "-c:v".into(),
+            "h264_nvenc".into(),
+            "-preset".into(),
+            "p4".into(),
+            "-rc".into(),
+            "vbr".into(),
+            "-cq".into(),
+            cq_nvenc.into(),
+        ]);
+    } else {
+        args.extend([
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            "fast".into(),
+            "-crf".into(),
+            crf_cpu.into(),
+        ]);
+    }
+    args.extend([
+        "-g".into(),
+        fps_val.to_string(),
+        "-video_track_timescale".into(),
+        "30000".into(),
+    ]);
+    if faststart {
+        args.extend(["-movflags".into(), "+faststart".into()]);
+    }
+    args
+}
+
 /// Renders a single frame `frame_idx` reusing thread-local `(RenderSurface, TextEngine)` & warm `SwashCache`.
+#[allow(clippy::too_many_arguments)]
 pub fn render_single_frame_rgba(
     parsed: &ParsedComposition,
     width: u32,
@@ -100,36 +136,18 @@ pub fn render_single_frame_rgba(
     shutter_samples: usize,
     font_db: &Arc<cosmic_text::fontdb::Database>,
 ) -> Vec<u8> {
-    let db_key = Arc::as_ptr(font_db) as usize;
     let samples = if shutter_angle_deg <= 1.0 {
         1
     } else {
         shutter_samples.clamp(1, 16)
     };
 
-    let subframes: Vec<Vec<u8>> = WORKER_CTX.with(|cell| {
-        // Take ownership out of RefCell (never holds borrow across rayon work-stealing!)
-        let mut cached = cell.borrow_mut().take();
-        let needs_reinit = match cached.as_ref() {
-            Some(ctx) => ctx.db_ptr != db_key || ctx.width != width || ctx.height != height,
-            None => true,
-        };
-        if needs_reinit {
-            cached = Some(WorkerCache {
-                db_ptr: db_key,
-                width,
-                height,
-                surface: RenderSurface::new(width, height),
-                text_engine: TextEngine::new(font_db),
-            });
-        }
-        let mut ctx = cached.expect("initialized worker cache");
-
+    let subframes: Vec<Vec<u8>> = with_worker_ctx(font_db, width, height, |surface, text_engine| {
         let mut frames_out = Vec::with_capacity(samples);
         if samples == 1 {
             frames_out.push(parsed.render_at_frame(
-                &mut ctx.surface,
-                &mut ctx.text_engine,
+                surface,
+                text_engine,
                 frame_idx as f64,
                 fps as f64,
                 duration_in_frames,
@@ -142,8 +160,8 @@ pub fn render_single_frame_rgba(
                 let sub_t = ((frame_idx as f64) + frac * shutter_span)
                     .min((duration_in_frames.saturating_sub(1)) as f64);
                 frames_out.push(parsed.render_at_frame(
-                    &mut ctx.surface,
-                    &mut ctx.text_engine,
+                    surface,
+                    text_engine,
                     sub_t,
                     fps as f64,
                     duration_in_frames,
@@ -151,7 +169,6 @@ pub fn render_single_frame_rgba(
                 ));
             }
         }
-        *cell.borrow_mut() = Some(ctx);
         frames_out
     });
 

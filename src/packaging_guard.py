@@ -633,10 +633,12 @@ def _print_human_report(plan_path: Path, res: dict[str, Any]) -> None:
             print(f"  -> {s}")
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description="Audit YouTube Title + Thumbnail Packaging CTR Quality")
     parser.add_argument("--plan", required=True, help="Path to script_draft.json or script_plan.json")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
+    parser.add_argument("--strict-exit", action="store_true", help="Exit non-zero if packaging score < --min-score or passed is False")
+    parser.add_argument("--min-score", type=float, default=80.0, help="Minimum CTR packaging score when --strict-exit is enabled")
     args = parser.parse_args()
 
     plan_path = Path(args.plan).resolve()
@@ -646,7 +648,10 @@ def main() -> None:
         print(json.dumps(res, ensure_ascii=False, indent=2))
     else:
         _print_human_report(plan_path, res)
+    if args.strict_exit and (not res.get("passed", True) or float(res.get("score") or 0.0) < float(args.min_score)):
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -167,7 +167,7 @@ def _ypp_cfg(dna: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def find_banned_image_terms(prompt: str, banned_terms: tuple[str, ...] | list[str]) -> list[str]:
-    """Return banned terms used affirmatively; terms inside a negation list ("no text, no letters") are allowed."""
+    """Return banned terms used affirmatively; terms inside a negation clause ("no text, letters, or logos") are allowed."""
     hits: list[str] = []
     low = (prompt or "").lower()
     for term in banned_terms:
@@ -175,10 +175,13 @@ def find_banned_image_terms(prompt: str, banned_terms: tuple[str, ...] | list[st
         if not t:
             continue
         for m in re.finditer(rf"(?<![a-z]){re.escape(t)}(?![a-z])", low):
-            before = low[max(0, m.start() - 40) : m.start()]
-            words = re.findall(r"[a-z]+", before)
-            # allow "no text", "no on-screen text", "without any text"
-            if any(w in _NEGATION_WORDS for w in words[-3:]):
+            clause_start = max(low.rfind(sep, 0, m.start()) for sep in (".", "!", "?", ";", "\n")) + 1
+            before_clause = low[clause_start : m.start()]
+            # Allow both short local negations ("no on-screen text") and comma-separated negation lists ("no text, letters, or logos")
+            words = re.findall(r"[a-z]+", before_clause)
+            local_ok = any(w in _NEGATION_WORDS for w in words[-4:])
+            list_ok = bool(words) and any(w in _NEGATION_WORDS for w in words) and len(words) <= 14
+            if local_ok or list_ok:
                 continue
             hits.append(t)
             break
@@ -482,9 +485,13 @@ def audit_illustration_reuse(
         )
 
     thumb = plan.get("thumbnail") if isinstance(plan.get("thumbnail"), dict) else {}
-    own_paths = [Path(p) for p in used]
+    def _resolve_ep_img(raw_p: str) -> Path:
+        cand = Path(raw_p)
+        return cand if cand.is_absolute() else (episode_root / cand).resolve()
+
+    own_paths = [_resolve_ep_img(p) for p in used]
     if str(thumb.get("bg_image_path") or "").strip():
-        own_paths.append(Path(str(thumb["bg_image_path"])))
+        own_paths.append(_resolve_ep_img(str(thumb["bg_image_path"])))
     existing = [p for p in own_paths if p.is_file()]
     missing = len(own_paths) - len(existing)
     if missing:

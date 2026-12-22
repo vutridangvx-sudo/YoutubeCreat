@@ -25,6 +25,58 @@ from typing import Any, Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB_PATH = ROOT / "data" / "hokai_household_sim.db"
+CONFIG_CHANNELS_DIR = ROOT / "config" / "channels"
+
+# Shared multi-market household finance profiles (channel config `household_sim_profile` can override any field).
+MARKET_HOUSEHOLD_PROFILES: dict[str, dict[str, Any]] = {
+    "ja": {
+        "currency": "JPY",
+        "symbol": "¥",
+        "default_loan": 80_000_000,
+        "default_rate_pct": 1.75,
+        "default_years": 35,
+        "default_brokerage_pct": 3.0,
+        "default_brokerage_flat": 60_000,
+        "consumption_tax_mult": 1.10,
+    },
+    "de": {
+        "currency": "EUR",
+        "symbol": "€",
+        "default_loan": 400_000,
+        "default_rate_pct": 3.50,
+        "default_years": 30,
+        "default_brokerage_pct": 3.57,
+        "default_brokerage_flat": 0,
+        "consumption_tax_mult": 1.19,
+    },
+    "pl": {
+        "currency": "PLN",
+        "symbol": "zł",
+        "default_loan": 550_000,
+        "default_rate_pct": 7.20,
+        "default_years": 30,
+        "default_brokerage_pct": 2.0,
+        "default_brokerage_flat": 0,
+        "consumption_tax_mult": 1.23,
+    },
+}
+
+
+def load_household_profile(channel_id: str = "hokai_keizai_jp") -> dict[str, Any]:
+    """Load market/currency household-sim parameters from `config/channels/<channel_id>.json`."""
+    cid = (channel_id or "hokai_keizai_jp").strip()
+    cfg_path = CONFIG_CHANNELS_DIR / f"{cid}.json"
+    cfg: dict[str, Any] = {}
+    if cfg_path.is_file():
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+    market = str(cfg.get("target_market") or "ja").strip().lower()
+    base = dict(MARKET_HOUSEHOLD_PROFILES.get(market, MARKET_HOUSEHOLD_PROFILES["ja"]))
+    overrides = cfg.get("household_sim_profile") if isinstance(cfg.get("household_sim_profile"), dict) else {}
+    base.update(overrides)
+    base["channel_id"] = cid
+    base["target_market"] = market
+    base["db_path"] = str(ROOT / "data" / f"{cid}_household_sim.db") if cid != "hokai_keizai_jp" else str(DEFAULT_DB_PATH)
+    return base
 
 # Verified against https://www.netbk.co.jp/contents/company/info/2026/1207_003047.html (updated 2026-12-21)
 # Scope: 対面相談コース · 変動金利（通期引下げプラン） · 新規借入 (2027年1月1日以降借入 vs 2026年12月適用)
@@ -869,8 +921,9 @@ def save_simulation_run(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Hokai Studio Japanese Household Finance Simulator")
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="SQLite DB path")
+    parser = argparse.ArgumentParser(description="Multi-Market Household Finance Simulator (channel-config driven)")
+    parser.add_argument("--channel", default="hokai_keizai_jp", help="Channel ID in config/channels/*.json")
+    parser.add_argument("--db", type=Path, default=None, help="Override SQLite DB path")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_ltv = sub.add_parser("calc-ltv", help="Calculate LTV 80% / 90% / 100% cliff scenario")
@@ -897,8 +950,15 @@ def main(argv: list[str] | None = None) -> int:
     p_sim.add_argument("--save", action="store_true")
 
     sub.add_parser("list-sources", help="Init DB and dump verified primary sources")
+    sub.add_parser("show-profile", help="Show resolved channel household simulation profile")
 
     args = parser.parse_args(argv)
+    profile = load_household_profile(args.channel)
+    if args.db is None:
+        args.db = Path(profile["db_path"])
+    if args.cmd == "show-profile":
+        print(json.dumps(profile, ensure_ascii=False, indent=2))
+        return 0
 
     if args.cmd == "calc-ltv":
         payload = compare_ltv_cliff(

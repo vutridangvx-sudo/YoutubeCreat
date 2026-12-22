@@ -18,13 +18,31 @@ Connects `D:\social-video-pipeline` to the native `rust_render_core` crate (`MIT
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Iterator
+
+_DEFAULT_TIMEOUT_SEC = float(os.environ.get("SVP_RUST_TIMEOUT_SEC") or 300.0)
+
+
+def _drain_stderr_bg(pipe: Any, sink: list[bytes]) -> threading.Thread:
+    def _reader() -> None:
+        if pipe is None:
+            return
+        try:
+            sink.append(pipe.read())
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_reader, daemon=True)
+    t.start()
+    return t
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 RUST_CRATE_DIR = ROOT_DIR / "rust_render_core"
@@ -70,17 +88,24 @@ def _binary_candidates() -> list[Path]:
     ]
 
 
-def find_rust_render_binary(*, auto_build: bool = False) -> Path | None:
-    """Locates compiled `rust_render_core` binary (optionally building `--release` via `cargo`)."""
-    env_override = os.environ.get("STUDIO_RUST_RENDER_BIN", "").strip()
+@lru_cache(maxsize=4)
+def _find_rust_binary_cached(env_override: str) -> Path | None:
     if env_override:
         cand = Path(env_override)
         if cand.is_file():
             return cand.resolve()
-
     for cand in _binary_candidates():
         if cand.is_file():
             return cand.resolve()
+    return None
+
+
+def find_rust_render_binary(*, auto_build: bool = False) -> Path | None:
+    """Locates compiled `rust_render_core` binary (optionally building `--release` via `cargo`)."""
+    env_override = os.environ.get("STUDIO_RUST_RENDER_BIN", "").strip()
+    found = _find_rust_binary_cached(env_override)
+    if found is not None:
+        return found
 
     if auto_build and (RUST_CRATE_DIR / "Cargo.toml").is_file():
         cargo = shutil.which("cargo")
@@ -93,23 +118,21 @@ def find_rust_render_binary(*, auto_build: bool = False) -> Path | None:
                 encoding="utf-8",
                 errors="replace",
                 check=False,
+                timeout=_DEFAULT_TIMEOUT_SEC,
             )
             if res.returncode == 0:
-                for cand in _binary_candidates():
-                    if cand.is_file():
-                        return cand.resolve()
+                _find_rust_binary_cached.cache_clear()
+                _is_rust_ready_cached.cache_clear()
+                return _find_rust_binary_cached(env_override)
     return None
 
 
-def is_rust_render_ready(*, auto_build: bool = False) -> tuple[bool, str]:
-    """Checks whether `rust_render_core` binary and local studio fonts are ready."""
-    bin_path = find_rust_render_binary(auto_build=auto_build)
-    if bin_path is None:
-        return False, f"Missing compiled rust_render_core binary under {RUST_CRATE_DIR / 'target'}"
-
-    cmd = [str(bin_path), "check"]
-    if FONTS_DIR.is_dir():
-        cmd.extend(["--fonts-dir", str(FONTS_DIR)])
+@lru_cache(maxsize=4)
+def _is_rust_ready_cached(bin_path_str: str, fonts_dir_str: str) -> tuple[bool, str]:
+    bin_path = Path(bin_path_str)
+    cmd = [bin_path_str, "check"]
+    if fonts_dir_str and Path(fonts_dir_str).is_dir():
+        cmd.extend(["--fonts-dir", fonts_dir_str])
     res = subprocess.run(
         cmd,
         capture_output=True,
@@ -117,6 +140,7 @@ def is_rust_render_ready(*, auto_build: bool = False) -> tuple[bool, str]:
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=30.0,
     )
     if res.returncode != 0:
         return False, f"rust_render_core check failed (rc={res.returncode}): {(res.stderr or res.stdout).strip()}"
@@ -125,8 +149,16 @@ def is_rust_render_ready(*, auto_build: bool = False) -> tuple[bool, str]:
     except json.JSONDecodeError as exc:
         return False, f"Invalid JSON from rust_render_core check: {exc}"
     if not info.get("ready"):
-        return False, f"rust_render_core loaded 0 font faces from {FONTS_DIR}"
+        return False, f"rust_render_core loaded 0 font faces from {fonts_dir_str}"
     return True, f"READY ({bin_path.name} v{info.get('version', '0.1.0')}, {info.get('loaded_font_faces', 0)} fonts)"
+
+
+def is_rust_render_ready(*, auto_build: bool = False) -> tuple[bool, str]:
+    """Checks whether `rust_render_core` binary and local studio fonts are ready (LRU-cached)."""
+    bin_path = find_rust_render_binary(auto_build=auto_build)
+    if bin_path is None:
+        return False, f"Missing compiled rust_render_core binary under {RUST_CRATE_DIR / 'target'}"
+    return _is_rust_ready_cached(str(bin_path), str(FONTS_DIR) if FONTS_DIR.is_dir() else "")
 
 
 def render_rust_composition(
@@ -198,6 +230,7 @@ def render_rust_composition(
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=_DEFAULT_TIMEOUT_SEC,
     )
     if res.returncode != 0 or not out_p.is_file() or out_p.stat().st_size <= 512:
         raise RuntimeError(
@@ -269,6 +302,7 @@ def render_rust_still(
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=_DEFAULT_TIMEOUT_SEC,
     )
     if res.returncode != 0 or not out_p.is_file():
         raise RuntimeError(
@@ -306,6 +340,7 @@ def run_rust_perceptual_audit(
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=_DEFAULT_TIMEOUT_SEC,
     )
     if res.returncode != 0:
         return None
@@ -350,6 +385,7 @@ def compute_rust_audio_drift_plan(
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=_DEFAULT_TIMEOUT_SEC,
     )
     if res.returncode != 0:
         raise RuntimeError(
@@ -405,6 +441,7 @@ def render_rust_map_still(
             encoding="utf-8",
             errors="replace",
             check=False,
+            timeout=_DEFAULT_TIMEOUT_SEC,
         )
         if res.returncode != 0 or not out_p.is_file():
             raise RuntimeError(
@@ -471,6 +508,7 @@ def render_rust_map_mp4(
             encoding="utf-8",
             errors="replace",
             check=False,
+            timeout=_DEFAULT_TIMEOUT_SEC,
         )
         if res.returncode != 0 or not out_p.is_file():
             raise RuntimeError(
@@ -528,6 +566,8 @@ def iter_rust_map_zoom_rgba(
 
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert proc.stdout is not None
+    err_sink: list[bytes] = []
+    err_thr = _drain_stderr_bg(proc.stderr, err_sink)
     try:
         while True:
             buf = bytearray(frame_bytes)
@@ -543,9 +583,10 @@ def iter_rust_map_zoom_rgba(
                 yield bytes(buf)
             else:
                 break
-        rc = proc.wait()
+        rc = proc.wait(timeout=_DEFAULT_TIMEOUT_SEC)
+        err_thr.join(timeout=2.0)
         if rc != 0:
-            err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+            err = b"".join(err_sink).decode("utf-8", errors="replace")
             raise RuntimeError(f"[rust_render_bridge] map-raw failed (rc={rc}): {err.strip()}")
     finally:
         if proc.poll() is None:
@@ -620,6 +661,7 @@ def render_rust_depth_parallax_mp4(
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=_DEFAULT_TIMEOUT_SEC,
     )
     if res.returncode != 0 or not out_p.is_file():
         raise RuntimeError(
@@ -673,6 +715,8 @@ def _stream_raw_spec_subcmd(
 
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert proc.stdout is not None
+    err_sink: list[bytes] = []
+    err_thr = _drain_stderr_bg(proc.stderr, err_sink)
     try:
         while True:
             buf = bytearray(frame_bytes)
@@ -688,9 +732,10 @@ def _stream_raw_spec_subcmd(
                 yield bytes(buf)
             else:
                 break
-        rc = proc.wait()
+        rc = proc.wait(timeout=_DEFAULT_TIMEOUT_SEC)
+        err_thr.join(timeout=2.0)
         if rc != 0:
-            err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+            err = b"".join(err_sink).decode("utf-8", errors="replace")
             raise RuntimeError(f"[rust_render_bridge] {subcmd} failed (rc={rc}): {err.strip()}")
     finally:
         if proc.poll() is None:
@@ -767,7 +812,7 @@ def render_rust_chart_media(
         ]
         if FONTS_DIR.is_dir():
             cmd.extend(["--fonts-dir", str(FONTS_DIR)])
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=_DEFAULT_TIMEOUT_SEC)
         if res.returncode != 0 or not out_p.is_file():
             raise RuntimeError(f"[rust_render_bridge] chart-render failed: {(res.stderr or res.stdout).strip()}")
         return json.loads(res.stdout)
@@ -809,7 +854,7 @@ def render_rust_chart_still(
         ]
         if FONTS_DIR.is_dir():
             cmd.extend(["--fonts-dir", str(FONTS_DIR)])
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=_DEFAULT_TIMEOUT_SEC)
         if res.returncode != 0 or not out_p.is_file():
             raise RuntimeError(f"[rust_render_bridge] chart-still failed: {(res.stderr or res.stdout).strip()}")
         return json.loads(res.stdout)
@@ -872,7 +917,7 @@ def render_rust_overlay_still(
         ]
         if FONTS_DIR.is_dir():
             cmd.extend(["--fonts-dir", str(FONTS_DIR)])
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=_DEFAULT_TIMEOUT_SEC)
         if res.returncode != 0 or not out_p.is_file():
             raise RuntimeError(f"[rust_render_bridge] overlay-still failed: {(res.stderr or res.stdout).strip()}")
         return json.loads(res.stdout)

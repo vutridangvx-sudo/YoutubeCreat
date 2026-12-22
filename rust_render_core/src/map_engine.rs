@@ -227,18 +227,16 @@ fn load_world_atlas(maps_dir: &Path) -> Result<WorldAtlas, String> {
 
         let mut rings = Vec::new();
         if gtype == "Polygon" {
-            if let Some(outer) = coords_arr.first().and_then(|r| r.as_array()) {
-                if let Some(pr) = parse_ring_coords(outer) {
+            if let Some(outer) = coords_arr.first().and_then(|r| r.as_array())
+                && let Some(pr) = parse_ring_coords(outer) {
                     rings.push(pr);
                 }
-            }
         } else if gtype == "MultiPolygon" {
             for poly in coords_arr {
-                if let Some(outer) = poly.as_array().and_then(|p| p.first()).and_then(|r| r.as_array()) {
-                    if let Some(pr) = parse_ring_coords(outer) {
+                if let Some(outer) = poly.as_array().and_then(|p| p.first()).and_then(|r| r.as_array())
+                    && let Some(pr) = parse_ring_coords(outer) {
                         rings.push(pr);
                     }
-                }
             }
         }
         if rings.is_empty() {
@@ -803,8 +801,8 @@ impl PreparedMapScene {
                         matched_country = Some(cf);
                     }
                 }
-                if h.show_label {
-                    if let Some(cf) = matched_country {
+                if h.show_label
+                    && let Some(cf) = matched_country {
                         let lbl = if !h.label.trim().is_empty() {
                             h.label.trim().to_string()
                         } else {
@@ -828,7 +826,6 @@ impl PreparedMapScene {
                             });
                         }
                     }
-                }
             }
         }
 
@@ -951,8 +948,10 @@ impl PreparedMapScene {
                     self.grid_col.a,
                 ));
                 paint.anti_alias = true;
-                let mut stroke = Stroke::default();
-                stroke.width = (1.0 * scale).max(0.8);
+                let stroke = Stroke {
+                    width: (1.0 * scale).max(0.8),
+                    ..Stroke::default()
+                };
                 surface
                     .pixmap
                     .stroke_path(&grid_path, &paint, &stroke, Transform::identity(), None);
@@ -1044,11 +1043,10 @@ impl PreparedMapScene {
         }
 
         // 4. Subtle Relief Texture Modulation over rendered terrain
-        if let Some(ref relief) = atlas.relief {
-            if self.relief_strength > 0.01 {
+        if let Some(ref relief) = atlas.relief
+            && self.relief_strength > 0.01 {
                 self.apply_relief_modulation(&mut surface.pixmap, relief, &cam);
             }
-        }
 
         // 5. Crisp Country Borders (base + highlighted)
         if let Some(path) = base_border_pb.finish() {
@@ -1060,9 +1058,11 @@ impl PreparedMapScene {
                 220,
             ));
             paint.anti_alias = true;
-            let mut stroke = Stroke::default();
-            stroke.width = (1.1 * scale).max(0.8);
-            stroke.line_join = LineJoin::Round;
+            let stroke = Stroke {
+                width: (1.1 * scale).max(0.8),
+                line_join: LineJoin::Round,
+                ..Stroke::default()
+            };
             surface
                 .pixmap
                 .stroke_path(&path, &paint, &stroke, Transform::identity(), None);
@@ -1076,9 +1076,11 @@ impl PreparedMapScene {
                 255,
             ));
             paint.anti_alias = true;
-            let mut stroke = Stroke::default();
-            stroke.width = (1.9 * scale).max(1.3);
-            stroke.line_join = LineJoin::Round;
+            let stroke = Stroke {
+                width: (1.9 * scale).max(1.3),
+                line_join: LineJoin::Round,
+                ..Stroke::default()
+            };
             surface
                 .pixmap
                 .stroke_path(&path, &paint, &stroke, Transform::identity(), None);
@@ -1158,10 +1160,12 @@ impl PreparedMapScene {
                     let mut paint = Paint::default();
                     paint.set_color(SkColor::from_rgba8(col.r, col.g, col.b, 245));
                     paint.anti_alias = true;
-                    let mut stroke = Stroke::default();
-                    stroke.width = (3.4 * scale).max(2.0);
-                    stroke.line_cap = LineCap::Round;
-                    stroke.line_join = LineJoin::Round;
+                    let mut stroke = Stroke {
+                        width: (3.4 * scale).max(2.0),
+                        line_cap: LineCap::Round,
+                        line_join: LineJoin::Round,
+                        ..Stroke::default()
+                    };
                     if !rt.style.trim().eq_ignore_ascii_case("solid") {
                         stroke.dash = StrokeDash::new(vec![10.0 * scale, 7.0 * scale], 0.0);
                     }
@@ -1639,8 +1643,10 @@ fn draw_decollided_badge(
             let mut paint = Paint::default();
             paint.set_color(SkColor::from_rgba8(accent.r, accent.g, accent.b, 195));
             paint.anti_alias = true;
-            let mut st = Stroke::default();
-            st.width = (1.4 * scale).max(1.0);
+            let st = Stroke {
+                width: (1.4 * scale).max(1.0),
+                ..Stroke::default()
+            };
             surface
                 .pixmap
                 .stroke_path(&lp, &paint, &st, Transform::identity(), None);
@@ -1687,8 +1693,10 @@ fn draw_circle_stroke(pixmap: &mut Pixmap, cx: f32, cy: f32, r: f32, width: f32,
         let mut paint = Paint::default();
         paint.set_color(SkColor::from_rgba8(col.r, col.g, col.b, col.a));
         paint.anti_alias = true;
-        let mut stroke = Stroke::default();
-        stroke.width = width.max(1.0);
+        let stroke = Stroke {
+            width: width.max(1.0),
+            ..Stroke::default()
+        };
         pixmap.stroke_path(&p, &paint, &stroke, Transform::identity(), None);
     }
 }
@@ -1801,6 +1809,7 @@ pub fn render_map_still_png(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_map_video_or_raw(
     raw_spec: &Value,
     duration_sec: f64,
@@ -1842,41 +1851,27 @@ pub fn render_map_video_or_raw(
         if let Some(parent) = mp4_path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
+        let mut ff_args: Vec<String> = vec![
+            "-y".into(),
+            "-hide_banner".into(),
+            "-loglevel".into(),
+            "error".into(),
+            "-f".into(),
+            "rawvideo".into(),
+            "-pix_fmt".into(),
+            "rgba".into(),
+            "-s".into(),
+            format!("{w}x{h}"),
+            "-r".into(),
+            fps_val.to_string(),
+            "-i".into(),
+            "pipe:0".into(),
+            "-an".into(),
+        ];
+        ff_args.extend(crate::pipeline::h264_mp4_encode_args(fps_val, "16", "17", false));
+        ff_args.extend(["-t".into(), format!("{dur:.3}"), mp4_path.to_string_lossy().to_string()]);
         let child = Command::new("ffmpeg")
-            .args([
-                "-y",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "rgba",
-                "-s",
-                &format!("{w}x{h}"),
-                "-r",
-                &fps_val.to_string(),
-                "-i",
-                "pipe:0",
-                "-an",
-                "-vf",
-                "setsar=1,scale=in_range=full:out_range=tv,format=yuv420p",
-                "-color_range",
-                "tv",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "fast",
-                "-crf",
-                "16",
-                "-g",
-                &fps_val.to_string(),
-                "-video_track_timescale",
-                "30000",
-                "-t",
-                &format!("{dur:.3}"),
-                &mp4_path.to_string_lossy(),
-            ])
+            .args(&ff_args)
             .stdin(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -1901,33 +1896,32 @@ pub fn render_map_video_or_raw(
         let rendered: Vec<Vec<u8>> = indices
             .into_par_iter()
             .map(|f_idx| {
-                let mut surf = RenderSurface::new(w, h);
-                let mut te = TextEngine::new(&font_db);
-                let base_t = (f_idx as f64) / (fps_val as f64);
-                // Camera motion finishes at `anim_dur`; during static hold skip redundant sub-frame blur!
-                let active_samples = if base_t >= anim_dur { 1 } else { samples };
-                if active_samples == 1 {
-                    let pr = (base_t / anim_dur).clamp(0.0, 1.0);
-                    scene.render_frame_rgba(&atlas, &mut surf, &mut te, pr, base_t, f_idx)
-                } else {
-                    let mut subs = Vec::with_capacity(active_samples);
-                    for s_i in 0..active_samples {
-                        let frac = ((s_i as f64) + 0.5) / (active_samples as f64);
-                        let sub_t = ((f_idx as f64) + frac * shutter_span) / (fps_val as f64);
-                        let pr = (sub_t / anim_dur).clamp(0.0, 1.0);
-                        subs.push(scene.render_frame_rgba(&atlas, &mut surf, &mut te, pr, sub_t, f_idx));
+                crate::canvas::with_worker_ctx(&font_db, w, h, |surf, te| {
+                    let base_t = (f_idx as f64) / (fps_val as f64);
+                    // Camera motion finishes at `anim_dur`; during static hold skip redundant sub-frame blur!
+                    let active_samples = if base_t >= anim_dur { 1 } else { samples };
+                    if active_samples == 1 {
+                        let pr = (base_t / anim_dur).clamp(0.0, 1.0);
+                        scene.render_frame_rgba(&atlas, surf, te, pr, base_t, f_idx)
+                    } else {
+                        let mut subs = Vec::with_capacity(active_samples);
+                        for s_i in 0..active_samples {
+                            let frac = ((s_i as f64) + 0.5) / (active_samples as f64);
+                            let sub_t = ((f_idx as f64) + frac * shutter_span) / (fps_val as f64);
+                            let pr = (sub_t / anim_dur).clamp(0.0, 1.0);
+                            subs.push(scene.render_frame_rgba(&atlas, surf, te, pr, sub_t, f_idx));
+                        }
+                        blend_subframes_linear_light(&subs)
                     }
-                    blend_subframes_linear_light(&subs)
-                }
+                })
             })
             .collect();
 
         for rgba in &rendered {
-            if let Some(ref mut child) = ff_child {
-                if let Some(ref mut stdin) = child.stdin {
+            if let Some(ref mut child) = ff_child
+                && let Some(ref mut stdin) = child.stdin {
                     let _ = stdin.write_all(rgba);
                 }
-            }
             if let Some(ref mut out_lock) = stdout_handle {
                 out_lock
                     .write_all(rgba)

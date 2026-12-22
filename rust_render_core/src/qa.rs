@@ -223,21 +223,19 @@ pub fn evaluate_frame_batch(
     }
 
     if loudness.measured {
-        if let Some(tp) = loudness.true_peak_dbtp {
-            if tp > -0.2 {
+        if let Some(tp) = loudness.true_peak_dbtp
+            && tp > -0.2 {
                 score -= 12.0;
                 warnings.push(format!("True Peak âm thanh cao ({tp:.2} dBTP > -0.2 dBTP), dễ rè loa."));
                 hints.push("Giới hạn True Peak limiter ở -1.0 dBTP trong khâu mastering.".to_string());
             }
-        }
-        if let Some(lufs) = loudness.integrated_lufs {
-            if !(-24.0..=-10.5).contains(&lufs) {
+        if let Some(lufs) = loudness.integrated_lufs
+            && !(-24.0..=-10.5).contains(&lufs) {
                 score -= 8.0;
                 warnings.push(format!(
                     "Độ lớn âm thanh tích hợp ({lufs:.1} LUFS) lệch dải chuẩn YouTube (-16..-13 LUFS)."
                 ));
             }
-        }
     }
 
     score = score.clamp(0.0, 100.0);
@@ -289,22 +287,17 @@ pub fn probe_ebur128_loudness(media_path: &Path) -> LoudnessTelemetry {
     for line in stderr.lines() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("I:") {
-            if let Some(tok) = rest.split_whitespace().next() {
-                if let Ok(v) = tok.parse::<f64>() {
-                    if v.is_finite() && v > -70.0 {
+            if let Some(tok) = rest.split_whitespace().next()
+                && let Ok(v) = tok.parse::<f64>()
+                    && v.is_finite() && v > -70.0 {
                         integrated = Some(v);
                     }
-                }
-            }
-        } else if let Some(rest) = trimmed.strip_prefix("Peak:") {
-            if let Some(tok) = rest.split_whitespace().next() {
-                if let Ok(v) = tok.parse::<f64>() {
-                    if v.is_finite() {
+        } else if let Some(rest) = trimmed.strip_prefix("Peak:")
+            && let Some(tok) = rest.split_whitespace().next()
+                && let Ok(v) = tok.parse::<f64>()
+                    && v.is_finite() {
                         true_peak = Some(v);
                     }
-                }
-            }
-        }
     }
 
     LoudnessTelemetry {

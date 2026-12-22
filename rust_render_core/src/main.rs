@@ -358,7 +358,7 @@ fn main() {
             eprintln!(
                 "{}",
                 serde_json::to_string_pretty(&json!({ "ok": false, "error": msg }))
-                    .unwrap_or_else(|_| msg)
+                    .unwrap_or(msg)
             );
             std::process::exit(code);
         }
