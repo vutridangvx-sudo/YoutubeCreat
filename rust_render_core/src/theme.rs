@@ -116,7 +116,7 @@ impl BroadcastPalette {
         }
     }
 
-    pub fn resolve_accent(&self, name_or_hex: Option<&str>) -> Rgba {
+    pub fn resolve_accent_raw(&self, name_or_hex: Option<&str>) -> Rgba {
         let raw = name_or_hex.unwrap_or("").trim();
         if raw.is_empty() {
             return self.terracotta;
@@ -133,10 +133,13 @@ impl BroadcastPalette {
                     self.navy
                 }
             }
-            _ => Rgba::from_hex(raw)
-                .map(|c| c.sanitize_neon_red(self.terracotta))
-                .unwrap_or(self.terracotta),
+            _ => Rgba::from_hex(raw).unwrap_or(self.terracotta),
         }
+    }
+
+    pub fn resolve_accent(&self, name_or_hex: Option<&str>) -> Rgba {
+        self.resolve_accent_raw(name_or_hex)
+            .sanitize_neon_red(self.terracotta)
     }
 }
 

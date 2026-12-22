@@ -268,57 +268,59 @@ def _build_chart_html(spec: dict[str, Any], canvas_size: tuple[int, int]) -> str
     is_transparent = theme == "transparent_overlay"
 
     if is_parchment:
-        bg_css = "background: radial-gradient(circle at 50% 45%, #F2E7D2 0%, #DFCEAE 100%);"
+        bg_css = "background: radial-gradient(circle at 50% 42%, #F8F4EC 0%, #ECE4D4 100%);"
         card_css = (
-            "background: rgba(252, 248, 238, 0.78); border: 2px solid rgba(40, 34, 26, 0.16); "
-            "box-shadow: 0 24px 64px rgba(48, 36, 20, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.75);"
+            "background: rgba(252, 249, 242, 0.94); border: 1px solid rgba(36, 32, 26, 0.18); "
+            "border-top: 2px solid #16263A; "
+            "box-shadow: 0 20px 52px rgba(36, 28, 18, 0.12);"
         )
-        dot_grid_css = "background-image: radial-gradient(rgba(60, 48, 34, 0.09) 1px, transparent 1px); background-size: 26px 26px;"
-        grain_opacity = "0.07"
-        text_main = "#18181B"
-        text_muted = "#524C42"
-        accent = "#C81E2B"
-        accent2 = "#1D4ED8"
-        grid_line = "rgba(40, 34, 26, 0.13)"
-        hero_bg = "rgba(200, 30, 43, 0.10)"
-        hero_border = "rgba(200, 30, 43, 0.34)"
+        dot_grid_css = ""
+        grain_opacity = "0.045"
+        text_main = "#181A1C"
+        text_muted = "#5A5348"
+        accent = "#C84B31"
+        accent2 = "#1D4E89"
+        grid_line = "rgba(36, 32, 26, 0.13)"
+        hero_bg = "rgba(200, 75, 49, 0.08)"
+        hero_border = "rgba(200, 75, 49, 0.32)"
     elif is_transparent:
         bg_css = "background: transparent;"
         card_css = (
-            "background: rgba(20, 20, 19, 0.94); border: 1px solid #4A463E; "
-            "border-top: 4px solid #D8A23A; "
-            "box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);"
+            "background: rgba(20, 20, 19, 0.93); border: 1px solid #45423B; "
+            "border-top: 1.5px solid rgba(216, 162, 58, 0.55); "
+            "box-shadow: 0 22px 56px rgba(0, 0, 0, 0.54);"
         )
         dot_grid_css = ""
-        grain_opacity = "0.035"
+        grain_opacity = "0.032"
         text_main = "#EDE9DF"
         text_muted = "#A49F95"
         accent = "#D8A23A"
-        accent2 = "#767269"
-        grid_line = "rgba(237, 233, 223, 0.12)"
-        hero_bg = "rgba(216, 162, 58, 0.12)"
-        hero_border = "rgba(216, 162, 58, 0.42)"
+        accent2 = "#6E7E8F"
+        grid_line = "rgba(237, 233, 223, 0.11)"
+        hero_bg = "rgba(216, 162, 58, 0.10)"
+        hero_border = "rgba(216, 162, 58, 0.38)"
     else:
-        bg_css = "background: #0D1117;"
+        bg_css = "background: #141413;"
         card_css = (
-            "background: #161B22; border: 1.5px solid #30363D; "
-            "border-top: 6px solid #D8A23A; "
-            "box-shadow: 0 28px 64px rgba(0, 0, 0, 0.58);"
+            "background: #1C1B19; border: 1px solid #35332E; "
+            "border-top: 1.5px solid rgba(216, 162, 58, 0.55); "
+            "box-shadow: 0 24px 58px rgba(0, 0, 0, 0.56);"
         )
         dot_grid_css = ""
-        grain_opacity = "0.025"
-        text_main = "#F6F8FA"
-        text_muted = "#C9D1D9"
-        accent = "#F0BD4F"
-        accent2 = "#58A6FF"
-        grid_line = "rgba(240, 246, 252, 0.14)"
-        hero_bg = "rgba(240, 189, 79, 0.14)"
-        hero_border = "rgba(240, 189, 79, 0.48)"
+        grain_opacity = "0.028"
+        text_main = "#EDE9DF"
+        text_muted = "#A49F95"
+        accent = "#D8A23A"
+        accent2 = "#5B8DBE"
+        grid_line = "rgba(237, 233, 223, 0.11)"
+        hero_bg = "rgba(216, 162, 58, 0.11)"
+        hero_border = "rgba(216, 162, 58, 0.40)"
 
+    wide_bot = "188px" if mkt == "ja" else ("52px" if not is_transparent else "118px")
     pad_outer = (
-        ("46px 72px" if is_wide else "185px 38px 465px 38px")
+        (f"48px 84px {wide_bot} 84px" if is_wide else "185px 38px 465px 38px")
         if not is_transparent
-        else ("72px 110px" if is_wide else "235px 44px 475px 44px")
+        else (f"68px 136px {wide_bot} 136px" if is_wide else "235px 44px 475px 44px")
     )
     icon_svg = _load_icon_svg(icon_name, color=accent, size=34 if is_wide else 30)
 
@@ -390,15 +392,19 @@ html, body {{
 .card {{
   flex: 1;
   border-radius: 2px;
-  padding: {'40px 54px 28px 54px' if is_wide else '36px 34px 26px 34px'};
+  padding: {'36px 54px 26px 54px' if is_wide else '34px 34px 24px 34px'};
   display: flex; flex-direction: column;
   position: relative; overflow: hidden;
   {card_css}
 }}
+.card::before {{
+  content: ''; position: absolute; top: 0; left: {'54px' if is_wide else '34px'};
+  width: 76px; height: 5px; background: {accent}; z-index: 5;
+}}
 .header {{
   display: flex; align-items: flex-start; justify-content: space-between;
-  gap: 24px; margin-bottom: {'20px' if is_wide else '22px'};
-  padding-bottom: 14px;
+  gap: 24px; margin-bottom: {'18px' if is_wide else '20px'};
+  padding-bottom: 14px; border-bottom: 1px solid {grid_line};
   position: relative;
 }}
 .header-left {{ flex: 1; min-width: 0; }}
@@ -419,16 +425,17 @@ html, body {{
   color: {text_muted}; letter-spacing: 0.08em;
 }}
 .kicker-row {{
-  display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
+  display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
 }}
 .kicker-pill {{
-  display: inline-block; padding: 6px 16px; border-radius: 3px;
-  background: {accent}; color: {'#FFFFFF' if is_parchment else '#111620'};
-  font-size: {'19px' if is_wide else '24px'}; font-weight: 900; letter-spacing: 0.06em;
+  display: inline-block; padding: 0;
+  background: transparent; color: {accent};
+  font-size: {'16px' if is_wide else '18px'}; font-weight: 800; letter-spacing: 0.11em;
+  text-transform: uppercase;
 }}
 .title {{
-  font-size: {'42px' if is_wide else '46px'}; font-weight: 900; line-height: 1.18;
-  color: {text_main}; letter-spacing: -0.01em;
+  font-size: {'38px' if is_wide else '42px'}; font-weight: 900; line-height: 1.16;
+  color: {text_main}; letter-spacing: -0.015em;
 }}
 .subtitle {{
   margin-top: 10px; font-size: {'22px' if is_wide else '28px'}; font-weight: 700;
@@ -586,25 +593,18 @@ window.renderFrame = function(prog, tSec, totalDur) {{
       if (it.color) {{
         fillCol = it.color;
       }} else if (isHi) {{
-        fillCol = new echarts.graphic.LinearGradient(horiz ? 0 : 0, horiz ? 0 : 1, horiz ? 1 : 0, 0, [
-          {{ offset: 0, color: CFG.theme === 'parchment' ? '#B91C1C' : '#F59E0B' }},
-          {{ offset: 1, color: CFG.theme === 'parchment' ? '#EF4444' : '#FFE066' }},
-        ]);
+        fillCol = CFG.theme === 'parchment' ? '#C84B31' : '#D8A23A';
       }} else {{
-        fillCol = new echarts.graphic.LinearGradient(horiz ? 0 : 0, horiz ? 0 : 1, horiz ? 1 : 0, 0, [
-          {{ offset: 0, color: CFG.theme === 'parchment' ? '#334155' : '#334155' }},
-          {{ offset: 1, color: CFG.theme === 'parchment' ? '#475569' : '#64748B' }},
-        ]);
+        fillCol = CFG.theme === 'parchment' ? '#3B4D63' : '#5B6B7C';
       }}
       return {{
         value: v,
         itemStyle: {{
           color: fillCol,
-          borderRadius: horiz ? [0, 10, 10, 0] : [10, 10, 0, 0],
-          shadowBlur: isHi ? 22 : 0,
-          shadowColor: isHi ? (CFG.theme === 'parchment' ? 'rgba(200,30,43,0.45)' : 'rgba(255,212,59,0.55)') : 'transparent',
-          borderColor: isHi ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.08)',
-          borderWidth: isHi ? 1.5 : 1,
+          borderRadius: 1,
+          shadowBlur: 0,
+          borderColor: isHi ? 'rgba(255,248,225,0.45)' : 'transparent',
+          borderWidth: isHi ? 1 : 0,
         }},
       }};
     }});
@@ -699,11 +699,11 @@ window.renderFrame = function(prog, tSec, totalDur) {{
         type: 'line',
         smooth: S.smooth !== false ? 0.25 : false,
         showSymbol: false,
-        lineStyle: {{ color: col, width: 6, shadowBlur: 10, shadowColor: col + '44' }},
+        lineStyle: {{ color: col, width: 4.5, shadowBlur: 0 }},
         itemStyle: {{ color: col }},
         areaStyle: sIdx === 0 ? {{
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            {{ offset: 0, color: col + '44' }},
+            {{ offset: 0, color: col + '2E' }},
             {{ offset: 1, color: col + '02' }},
           ]),
         }} : undefined,
@@ -715,15 +715,16 @@ window.renderFrame = function(prog, tSec, totalDur) {{
         }} : undefined,
         markPoint: lastPt ? {{
           symbol: 'circle',
-          symbolSize: 16,
-          itemStyle: {{ color: col, borderColor: '#FFFFFF', borderWidth: 3 }},
+          symbolSize: 12,
+          itemStyle: {{ color: col, borderColor: CFG.theme === 'parchment' ? '#FAF7F0' : '#1C1B19', borderWidth: 2.5 }},
           label: {{
             show: true, position: 'right', distance: 12,
-            color: '#FFFFFF', fontSize: fontSz - 2, fontWeight: 900,
+            color: CFG.textMain, fontSize: fontSz - 3, fontWeight: 800,
             fontFamily: 'BeVietnamPro, Yu Gothic, Meiryo, Segoe UI',
-            backgroundColor: col,
-            padding: [6, 12], borderRadius: 8,
-            formatter: () => sName + ' · ' + fmtVal(lastPt[1], dec, pre, suf),
+            backgroundColor: CFG.theme === 'parchment' ? 'rgba(250,247,240,0.95)' : 'rgba(28,27,25,0.95)',
+            borderColor: col, borderWidth: 1.5,
+            padding: [5, 10], borderRadius: 2,
+            formatter: () => sName + '  ' + fmtVal(lastPt[1], dec, pre, suf),
           }},
           data: [{{ coord: lastPt }}],
         }} : undefined,

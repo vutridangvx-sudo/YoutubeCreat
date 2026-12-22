@@ -1261,20 +1261,24 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
         <div class="bc-vs-wrap" style="padding:{pad_top}px {pad_x}px {pad_bot}px;">
           <div class="sw-h1 bc-vs-head" id="bcVsHead" style="font-size:{head_px}px;">{headline}</div>
           <div class="bc-vs-grid">
-            <div class="bc-entity" id="bcCardL">
-              <div class="bc-ebadge" style="background:{l_badge_col};">{_esc(left.get('badge') or '')}</div>
+            <div class="bc-entity" id="bcCardL" style="border-top:5px solid {l_badge_col};">
+              <div class="bc-ekicker" style="color:{l_badge_col};"><span class="bc-edot" style="background:{l_badge_col};"></span>{_esc(left.get('badge') or '')}</div>
               <div class="bc-ename">{_esc(left.get('name') or '')}</div>
               <div class="bc-esub">{_esc(left.get('sub') or '')}</div>
-              <div class="bc-ephoto-wrap" style="height:{img_h}px;">
+              <div class="bc-ephoto-wrap" style="min-height:{img_h}px;">
                 {f'<img src="{l_img}" id="bcImgL" class="bc-ephoto" />' if l_img else ''}
               </div>
             </div>
-            <div class="bc-vs-pill" id="bcVsPill">{vs_label}</div>
-            <div class="bc-entity" id="bcCardR">
-              <div class="bc-ebadge" style="background:{r_badge_col};">{_esc(right.get('badge') or '')}</div>
+            <div class="bc-vs-axis" id="bcVsPill">
+              <span class="bc-vs-line"></span>
+              <span class="bc-vs-mono mono">{vs_label}</span>
+              <span class="bc-vs-line"></span>
+            </div>
+            <div class="bc-entity" id="bcCardR" style="border-top:5px solid {r_badge_col};">
+              <div class="bc-ekicker" style="color:{r_badge_col};"><span class="bc-edot" style="background:{r_badge_col};"></span>{_esc(right.get('badge') or '')}</div>
               <div class="bc-ename">{_esc(right.get('name') or '')}</div>
               <div class="bc-esub">{_esc(right.get('sub') or '')}</div>
-              <div class="bc-ephoto-wrap" style="height:{img_h}px;">
+              <div class="bc-ephoto-wrap" style="min-height:{img_h}px;">
                 {f'<img src="{r_img}" id="bcImgR" class="bc-ephoto" />' if r_img else ''}
               </div>
             </div>
@@ -1290,19 +1294,22 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
         css = f"""
         .bc-vs-wrap {{ position:absolute; inset:0; display:flex; flex-direction:column; justify-content:space-between; gap:{18 if is_vert else 12}px; overflow:hidden; }}
         .bc-vs-head {{ line-height:1.16; opacity:0; flex-shrink:0; }}
-        .bc-vs-grid {{ display:grid; grid-template-columns:1fr auto 1fr; align-items:stretch; gap:{14 if is_vert else 24}px; flex:1 1 auto; min-height:0; }}
-        .bc-entity {{ background:#FAF8F3; border:2px solid #EDE9DF; color:#152233; display:flex; flex-direction:column; opacity:0; min-height:0; overflow:hidden; }}
-        .bc-ebadge {{ padding:8px 10px; font-family:'IBMPlexMono','Noto Sans JP','Yu Gothic UI',monospace; font-weight:700; font-size:{15 if is_vert else 16}px; color:#FAF8F3; text-align:center; letter-spacing:0.05em; text-transform:uppercase; }}
-        .bc-ename {{ padding:10px 12px 4px; font-family:'InterTight','Noto Sans JP','Yu Gothic UI',sans-serif; font-weight:900; font-size:{ename_px}px; text-align:center; color:#141413; line-height:1.12; letter-spacing:-0.02em; }}
-        .bc-esub {{ padding:0 12px 10px; font-size:{17 if is_vert else 18}px; font-weight:600; text-align:center; color:#4A5568; line-height:1.26; }}
-        .bc-ephoto-wrap {{ margin-top:auto; width:100%; overflow:hidden; background:#1E1E1C; border-top:2px solid #D8DDE3; flex-shrink:0; }}
-        .bc-ephoto {{ width:100%; height:100%; object-fit:cover; display:block; opacity:0; }}
-        .bc-vs-pill {{ align-self:center; font-family:'InterTight',sans-serif; font-weight:900; font-size:{32 if is_vert else 36}px; color:#141413; background:#E5AE44; padding:{10 if is_vert else 12}px {12 if is_vert else 18}px; letter-spacing:0.04em; opacity:0; }}
-        .bc-thresh {{ background:#1F1E1C; border:1px solid #2E2C29; border-left:7px solid #E5AE44; padding:{16 if is_vert else 14}px 22px; opacity:0; flex-shrink:0; }}
-        .bc-tlabel {{ font-size:{15 if is_vert else 15}px; font-weight:700; color:#E5AE44; letter-spacing:0.07em; text-transform:uppercase; margin-bottom:4px; }}
+        .bc-vs-grid {{ display:grid; grid-template-columns:1fr auto 1fr; align-items:stretch; gap:{14 if is_vert else 22}px; flex:1 1 auto; min-height:0; }}
+        .bc-entity {{ background:#F7F5EE; border:1px solid #D6D1C4; color:#181A1C; display:flex; flex-direction:column; opacity:0; min-height:0; overflow:hidden; }}
+        .bc-ekicker {{ margin:0 16px; padding:10px 0 8px; border-bottom:1px solid #DDD8CC; display:flex; align-items:center; gap:8px; font-family:'IBMPlexMono','Noto Sans JP','Yu Gothic UI',monospace; font-weight:700; font-size:{14 if is_vert else 15}px; letter-spacing:0.06em; text-transform:uppercase; }}
+        .bc-edot {{ width:8px; height:8px; display:inline-block; flex-shrink:0; }}
+        .bc-ename {{ padding:11px 16px 4px; font-family:'InterTight','Noto Sans JP','Yu Gothic UI',sans-serif; font-weight:900; font-size:{ename_px}px; text-align:left; color:#141413; line-height:1.14; letter-spacing:-0.02em; }}
+        .bc-esub {{ padding:0 16px 10px; font-size:{16 if is_vert else 17}px; font-weight:600; text-align:left; color:#4A515C; line-height:1.30; }}
+        .bc-ephoto-wrap {{ margin:4px 16px 14px; overflow:hidden; background:#1E1E1C; border:1px solid #CFC9BC; flex:1 1 auto; position:relative; }}
+        .bc-ephoto {{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; opacity:0; }}
+        .bc-vs-axis {{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; opacity:0; }}
+        .bc-vs-line {{ width:1px; flex:1; background:#3A3833; }}
+        .bc-vs-mono {{ font-size:{15 if is_vert else 16}px; font-weight:700; color:#D8A23A; background:#1C1B19; border:1px solid #4A463E; padding:6px 10px; letter-spacing:0.10em; }}
+        .bc-thresh {{ background:#1B1A18; border:1px solid #35322C; border-left:4px solid #D8A23A; padding:{15 if is_vert else 13}px 22px; opacity:0; flex-shrink:0; }}
+        .bc-tlabel {{ font-size:{14 if is_vert else 14}px; font-weight:700; color:#D8A23A; letter-spacing:0.08em; text-transform:uppercase; margin-bottom:4px; }}
         .bc-trow {{ display:flex; align-items:baseline; justify-content:space-between; gap:14px; flex-wrap:wrap; }}
-        .bc-tnum {{ font-size:{tnum_px}px; font-weight:800; color:#FAF8F3; line-height:1.14; letter-spacing:-0.02em; }}
-        .bc-tsub {{ font-size:17px; font-weight:600; color:#A8A297; line-height:1.25; }}
+        .bc-tnum {{ font-size:{tnum_px}px; font-weight:800; color:#F5F2EA; line-height:1.14; letter-spacing:-0.02em; }}
+        .bc-tsub {{ font-size:16px; font-weight:500; color:#A8A297; line-height:1.25; }}
         """
         js = f"""
         const pH = easeOutCubic(t / 0.35);
@@ -1411,20 +1418,40 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
         pad_x = 64 if is_vert else 88
         pad_top = 155 if is_vert else 104
         pad_bot = 460 if is_vert else safe_bot_16x9
-        hero_px = (76 if is_cjk_spec else 92) if is_vert else (72 if is_cjk_spec else 88)
-        cells_html = "".join(f'<div class="bc-seg" id="bcSeg{i}"></div>' for i in range(n_segs))
+        hero_px = (68 if is_cjk_spec else 82) if is_vert else (64 if is_cjk_spec else 78)
+        step_lbl_l = "01 · PREMISES" if not is_cjk_spec else "01 · 前提構造"
+        step_lbl_r = "02 · MECHANISM SHIFT" if not is_cjk_spec else "02 · 構造変化"
+        scale_ticks_html = "".join(
+            f'<div class="bc-tick"><span class="bc-tmark"></span><span class="mono">{p}%</span></div>'
+            for p in (0, 25, 50, 75, 100)
+        )
         body = f"""
         {f'<img src="{bg_uri}" id="bcBgImg" class="bc-bgimg" />' if bg_uri else ''}
         <div class="bc-scrim"></div>
         <div class="bc-prog-wrap" style="padding:{pad_top}px {pad_x}px {pad_bot}px;">
           {f'<div class="bc-ptag mono" id="bcPTag">{pill_tag}</div>' if pill_tag else ''}
           <div class="bc-flow-row" id="bcFlowRow">
-            <div class="bc-fbox bc-fleft">{flow_left}</div>
-            <div class="bc-farr">&#8594;</div>
-            <div class="bc-fbox bc-fright">{flow_right}</div>
+            <div class="bc-fbox bc-fleft">
+              <div class="bc-fstep mono">{step_lbl_l}</div>
+              <div class="bc-ftxt">{flow_left}</div>
+            </div>
+            <div class="bc-farr">
+              <svg width="52" height="22" viewBox="0 0 52 22" fill="none">
+                <line x1="2" y1="11" x2="43" y2="11" stroke="#D8A23A" stroke-width="2" />
+                <polyline points="36,4 45,11 36,18" fill="none" stroke="#D8A23A" stroke-width="2" />
+              </svg>
+            </div>
+            <div class="bc-fbox bc-fright">
+              <div class="bc-fstep mono" style="color:#D8A23A;">{step_lbl_r}</div>
+              <div class="bc-ftxt">{flow_right}</div>
+            </div>
           </div>
-          <div class="bc-seg-track" id="bcSegTrack" style="grid-template-columns:repeat({n_segs}, 1fr);">
-            {cells_html}
+          <div class="bc-meter-card" id="bcSegTrack">
+            <div class="bc-ticks-row">{scale_ticks_html}</div>
+            <div class="bc-rail">
+              <div class="bc-rail-fill" id="bcRailFill"></div>
+              <div class="bc-rail-pin" id="bcRailPin"></div>
+            </div>
           </div>
           <div class="bc-hero-block">
             <div class="sw-h1 bc-heroval" id="bcHero" style="font-size:{hero_px}px;">{hero_val}</div>
@@ -1432,39 +1459,47 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
           </div>
         </div>"""
         css = f"""
-        .bc-bgimg {{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.55; z-index:2; transform-origin:center; }}
-        .bc-scrim {{ position:absolute; inset:0; z-index:4; background:linear-gradient(180deg, rgba(14,15,18,0.88) 0%, rgba(14,15,18,0.68) 48%, rgba(14,15,18,0.90) 100%); }}
-        .bc-prog-wrap {{ position:relative; z-index:20; width:100%; height:100%; display:flex; flex-direction:column; justify-content:center; gap:{26 if is_vert else 22}px; overflow:hidden; }}
-        .bc-ptag {{ align-self:flex-start; border:1.5px solid #E5AE44; background:rgba(20,20,19,0.90); color:#E5AE44; padding:8px 16px; font-size:16px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; opacity:0; }}
-        .bc-flow-row {{ display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:14px; opacity:0; }}
-        .bc-fbox {{ padding:15px 14px; font-size:{21 if is_vert else 21}px; font-weight:800; text-align:center; line-height:1.22; }}
-        .bc-fleft {{ background:rgba(31,30,28,0.94); border:1.5px solid #4B4842; color:#EDE9DF; }}
-        .bc-fright {{ background:#1D4E89; border:1.5px solid #6396D1; color:#FAF8F3; }}
-        .bc-farr {{ font-size:30px; font-weight:900; color:#E5AE44; }}
-        .bc-seg-track {{ display:grid; gap:6px; padding:14px; background:rgba(20,20,19,0.92); border:1.5px solid #3D3B36; opacity:0; }}
-        .bc-seg {{ height:{48 if is_vert else 40}px; background:#2A2C30; }}
-        .bc-hero-block {{ display:flex; flex-direction:column; gap:8px; }}
-        .bc-heroval {{ color:#E5AE44; line-height:1.08; letter-spacing:-0.02em; opacity:0; }}
-        .bc-herosub {{ font-size:{26 if is_vert else 26}px; font-weight:800; color:#FAF8F3; line-height:1.24; opacity:0; }}
+        .bc-bgimg {{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.42; z-index:2; transform-origin:center; }}
+        .bc-scrim {{ position:absolute; inset:0; z-index:4; background:linear-gradient(180deg, rgba(18,18,17,0.92) 0%, rgba(18,18,17,0.78) 48%, rgba(18,18,17,0.94) 100%); }}
+        .bc-prog-wrap {{ position:relative; z-index:20; width:100%; height:100%; display:flex; flex-direction:column; justify-content:center; gap:{24 if is_vert else 20}px; overflow:hidden; }}
+        .bc-ptag {{ align-self:flex-start; border-left:3px solid #D8A23A; padding:4px 0 4px 14px; color:#D8A23A; font-size:16px; font-weight:700; letter-spacing:0.09em; text-transform:uppercase; opacity:0; }}
+        .bc-flow-row {{ display:grid; grid-template-columns:1fr auto 1fr; align-items:stretch; gap:18px; opacity:0; }}
+        .bc-fbox {{ padding:18px 22px; display:flex; flex-direction:column; gap:8px; text-align:left; }}
+        .bc-fstep {{ font-size:13px; font-weight:700; letter-spacing:0.10em; color:#9E9A90; }}
+        .bc-ftxt {{ font-size:{21 if is_vert else 22}px; font-weight:700; line-height:1.30; }}
+        .bc-fleft {{ background:rgba(28,27,25,0.94); border:1px solid #3C3A35; border-top:3px solid #767269; color:#EDE9DF; }}
+        .bc-fright {{ background:rgba(30,33,38,0.95); border:1px solid #4A463E; border-top:3px solid #D8A23A; color:#FAF8F3; }}
+        .bc-farr {{ display:flex; align-items:center; justify-content:center; }}
+        .bc-meter-card {{ padding:16px 22px 20px; background:rgba(24,23,21,0.92); border:1px solid #383530; opacity:0; }}
+        .bc-ticks-row {{ display:flex; justify-content:space-between; font-size:13px; color:#9E9A90; margin-bottom:10px; }}
+        .bc-tick {{ display:flex; flex-direction:column; align-items:center; gap:4px; }}
+        .bc-tmark {{ width:1px; height:6px; background:#5A564E; }}
+        .bc-rail {{ position:relative; width:100%; height:10px; background:rgba(237,233,223,0.10); }}
+        .bc-rail-fill {{ height:100%; width:0%; background:linear-gradient(90deg, #5B6B7C 0%, #D8A23A 100%); }}
+        .bc-rail-pin {{ position:absolute; top:-5px; left:0%; width:3px; height:20px; background:#FAF8F3; transform:translateX(-1.5px); }}
+        .bc-hero-block {{ display:flex; flex-direction:column; gap:8px; padding-top:10px; border-top:1px solid rgba(237,233,223,0.14); }}
+        .bc-heroval {{ color:#EDE9DF; line-height:1.10; letter-spacing:-0.02em; opacity:0; }}
+        .bc-herosub {{ font-size:{23 if is_vert else 24}px; font-weight:600; color:#B8B3A8; line-height:1.32; opacity:0; }}
         """
         js = f"""
         const bg = document.getElementById('bcBgImg');
-        if (bg) bg.style.transform = `scale(${{(1.0 + 0.06 * Math.min(1, t / Math.max(1, dur))).toFixed(4)}})`;
+        if (bg) bg.style.transform = `scale(${{(1.0 + 0.05 * Math.min(1, t / Math.max(1, dur))).toFixed(4)}})`;
         const pt = document.getElementById('bcPTag');
-        if (pt) {{ const p = easeOutCubic(t / 0.35); pt.style.opacity = p; pt.style.transform = `translateY(${{(1 - p) * 12}}px)`; }}
+        if (pt) {{ const p = easeOutCubic(t / 0.35); pt.style.opacity = p; pt.style.transform = `translateY(${{(1 - p) * 10}}px)`; }}
         const fr = document.getElementById('bcFlowRow');
-        if (fr) {{ const p = easeOutQuart((t - 0.25) / 0.45); fr.style.opacity = p; fr.style.transform = `translateY(${{(1 - p) * 16}}px)`; }}
+        if (fr) {{ const p = easeOutQuart((t - 0.22) / 0.45); fr.style.opacity = p; fr.style.transform = `translateY(${{(1 - p) * 14}}px)`; }}
         const st = document.getElementById('bcSegTrack');
-        if (st) st.style.opacity = easeOutCubic((t - 0.50) / 0.35);
-        const litCount = Math.floor(easeOutCubic((t - 0.65) / 1.50) * {n_segs} + 0.0001);
-        for (let i = 0; i < {n_segs}; i++) {{
-          const s = document.getElementById('bcSeg' + i);
-          if (s) s.style.background = (i < litCount) ? '#E5AE44' : '#2A2C30';
-        }}
+        if (st) st.style.opacity = easeOutCubic((t - 0.48) / 0.35);
+        const pMeter = easeOutQuart((t - 0.62) / 1.40);
+        const pctStr = (pMeter * 100).toFixed(2) + '%';
+        const rf = document.getElementById('bcRailFill');
+        const rp = document.getElementById('bcRailPin');
+        if (rf) rf.style.width = pctStr;
+        if (rp) rp.style.left = pctStr;
         const hr = document.getElementById('bcHero');
-        if (hr) {{ const p = easeOutQuart((t - 1.15) / 0.45); hr.style.opacity = p; hr.style.transform = `translateY(${{(1 - p) * 18}}px)`; }}
+        if (hr) {{ const p = easeOutQuart((t - 1.10) / 0.45); hr.style.opacity = p; hr.style.transform = `translateY(${{(1 - p) * 16}}px)`; }}
         const hs = document.getElementById('bcHeroSub');
-        if (hs) hs.style.opacity = easeOutCubic((t - 1.50) / 0.40);
+        if (hs) hs.style.opacity = easeOutCubic((t - 1.42) / 0.40);
         """
         return _swiss_shell(w, h, body, css, js, theme="charcoal", kicker=str(spec.get("kicker") or "TỐC ĐỘ TRIỂN KHAI"), source_note=source_note)
 

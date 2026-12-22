@@ -215,6 +215,14 @@ def _parse_existing_scheduled_dt(raw: str) -> dt.datetime | None:
     val = (raw or "").strip()
     if not val:
         return None
+    iso_cand = val[:-1] + "+00:00" if val.endswith(("Z", "z")) else val
+    try:
+        parsed_iso = dt.datetime.fromisoformat(iso_cand)
+        if parsed_iso.tzinfo is not None:
+            return parsed_iso.astimezone(dt.timezone(dt.timedelta(hours=7))).replace(tzinfo=None)
+        return parsed_iso.replace(second=0, microsecond=0)
+    except ValueError:
+        pass
     for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
         try:
             return dt.datetime.strptime(val[:19], fmt)
@@ -419,6 +427,12 @@ def compute_batch_schedule_queue(
                 search_date = after_long_dt.date()
         preferred_weekdays = set(spec.get("preferred_weekdays") or []) if not is_fast else set()
 
+        def _can_preempt(occ_ep: dict[str, Any] | None) -> bool:
+            if not is_fast or occ_ep is None:
+                return False
+            occ_fast, occ_score, _ = _read_episode_priority(occ_ep)
+            return (not occ_fast) or (prio_score > occ_score)
+
         cand_dt: dt.datetime | None = None
         guard_days = 0
         while cand_dt is None:
@@ -433,12 +447,14 @@ def compute_batch_schedule_queue(
                     if multi_daily_slots:
                         if t_exact in assigned_exact_by_stream[st_key]:
                             continue
-                        if not is_fast and t_exact in occupied_exact_by_stream[st_key]:
+                        occ = occupied_exact_by_stream[st_key].get(t_exact)
+                        if occ is not None and not _can_preempt(occ):
                             continue
                     else:
                         if t_day in assigned_by_stream[st_key]:
                             continue
-                        if not is_fast and t_day in occupied_by_stream[st_key]:
+                        occ = occupied_by_stream[st_key].get(t_day)
+                        if occ is not None and not _can_preempt(occ):
                             continue
                     cand_dt = trial_dt
                     break
@@ -453,10 +469,12 @@ def compute_batch_schedule_queue(
         exact_key = cand_dt.strftime("%Y-%m-%d %H:%M")
         assigned_by_stream[st_key].add(d_key)
         assigned_exact_by_stream[st_key].add(exact_key)
-        if multi_daily_slots:
-            preempt_ep = occupied_exact_by_stream[st_key].get(exact_key) if (is_fast and exact_key in occupied_exact_by_stream[st_key]) else None
-        else:
-            preempt_ep = occupied_by_stream[st_key].get(d_key) if (is_fast and d_key in occupied_by_stream[st_key]) else None
+        occ_target = (
+            occupied_exact_by_stream[st_key].get(exact_key)
+            if multi_daily_slots
+            else occupied_by_stream[st_key].get(d_key)
+        )
+        preempt_ep = occ_target if _can_preempt(occ_target) else None
         if not is_fast and not multi_daily_slots:
             cursor_by_stream[st_key] = search_date + dt.timedelta(days=cadence_step)
 

@@ -392,24 +392,42 @@ impl PreparedOverlay {
             (92.0 * scale, y_base + dy)
         };
 
-        // Soft drop shadow + dark frosted backing + crisp left accent bar
+        // Soft drop shadow + warm matte obsidian editorial plate (zero SaaS roundness)
+        let hl_border = Rgba::new(237, 233, 223, (46.0 * op) as u8);
         surface.fill_rounded_rect(
-            px + 6.0 * scale,
-            py + 10.0 * scale,
+            px + 5.0 * scale,
+            py + 8.0 * scale,
             panel_w,
             panel_h,
-            5.0 * scale,
-            Rgba::new(0, 0, 0, (120.0 * op) as u8),
+            2.0 * scale,
+            Rgba::new(0, 0, 0, (118.0 * op) as u8),
         );
         surface.fill_rounded_rect(
             px,
             py,
             panel_w,
             panel_h,
-            5.0 * scale,
-            Rgba::new(14, 18, 24, (214.0 * op) as u8),
+            2.0 * scale,
+            Rgba::new(20, 20, 19, (232.0 * op) as u8),
         );
-        surface.fill_rect(px, py, (7.5 * scale).max(3.0), panel_h, self.accent.with_opacity(op));
+        surface.stroke_rect_borders(
+            px,
+            py,
+            panel_w,
+            panel_h,
+            Some((1.0, hl_border)),
+            Some((1.0, hl_border)),
+            Some((1.0, hl_border)),
+            Some(((5.5 * scale).max(3.0), self.accent.with_opacity(op))),
+        );
+        // Economist-style top-left masthead tick
+        surface.fill_rect(
+            px,
+            py,
+            (58.0 * scale).min(panel_w * 0.35),
+            (3.5 * scale).max(2.0),
+            self.accent.with_opacity(op),
+        );
 
         if is_reticle {
             // Subtle top-right corner bracket marker (clean documentary precision)
@@ -467,25 +485,32 @@ impl PreparedOverlay {
             (hf - box_h) * 0.5
         };
 
-        // Frosted editorial backdrop
+        // Warm obsidian editorial plate + Economist/FT short top-left masthead tag
         surface.fill_rounded_rect(
             bx,
             by,
             box_w,
             box_h,
-            4.0 * scale,
-            Rgba::new(15, 18, 24, (222.0 * op) as u8),
+            2.0 * scale,
+            Rgba::new(20, 20, 19, (236.0 * op) as u8),
         );
-        let hl = Rgba::new(237, 233, 223, (48.0 * op) as u8);
+        let hl = Rgba::new(237, 233, 223, (46.0 * op) as u8);
         surface.stroke_rect_borders(
             bx,
             by,
             box_w,
             box_h,
-            Some(((4.0 * scale).max(2.0), self.accent.with_opacity(op))),
+            Some(((1.5 * scale).max(1.0), self.accent.with_opacity(0.55 * op))),
             Some((1.0, hl)),
             Some((1.0, hl)),
             Some((1.0, hl)),
+        );
+        surface.fill_rect(
+            bx + 40.0 * scale,
+            by,
+            72.0 * scale,
+            (5.5 * scale).max(3.0),
+            self.accent.with_opacity(op),
         );
 
         let def_kicker = match self.market.as_str() {
@@ -547,9 +572,20 @@ impl PreparedOverlay {
 
         let base_y = by + box_h - 110.0 * scale;
         let max_col_h = (base_y - head_y - 74.0 * scale).max(90.0 * scale);
-        surface.fill_rect(bx + 48.0 * scale, base_y, box_w - 96.0 * scale, 2.0 * scale, hl);
+        let grid_sub = Rgba::new(237, 233, 223, (22.0 * op) as u8);
+        for g in 1..=3 {
+            let gy = base_y - max_col_h * ((g as f32) / 3.0);
+            surface.fill_rect(bx + 48.0 * scale, gy, box_w - 96.0 * scale, 1.0, grid_sub);
+        }
+        surface.fill_rect(
+            bx + 48.0 * scale,
+            base_y,
+            box_w - 96.0 * scale,
+            (2.2 * scale).max(1.5),
+            Rgba::new(237, 233, 223, (95.0 * op) as u8),
+        );
 
-        let col_w = (if is_vert { 175.0 } else { 210.0 }) * scale;
+        let col_w = (if is_vert { 175.0 } else { 216.0 }) * scale;
         let x1 = bx + box_w * 0.27 - col_w * 0.5;
         let x2 = bx + box_w * 0.73 - col_w * 0.5;
 
@@ -559,16 +595,16 @@ impl PreparedOverlay {
                 if r_val < 0.0 { Rgba::rgb(0xC8, 0x4B, 0x31) } else { self.accent },
             )
         } else if l_val >= r_val {
-            (self.accent, Rgba::new(205, 213, 224, 210))
+            (self.accent, Rgba::new(118, 128, 140, 228))
         } else {
-            (Rgba::new(205, 213, 224, 210), self.accent)
+            (Rgba::new(118, 128, 140, 228), self.accent)
         };
 
         let h1 = ((l_val.abs() / max_v) as f32) * max_col_h * p_l;
         let h2 = ((r_val.abs() / max_v) as f32) * max_col_h * p_r;
 
-        surface.fill_rounded_rect(x1, base_y - h1, col_w, h1.max(3.0), 3.0 * scale, l_col.with_opacity(op));
-        surface.fill_rounded_rect(x2, base_y - h2, col_w, h2.max(3.0), 3.0 * scale, r_col.with_opacity(op));
+        surface.fill_rounded_rect(x1, base_y - h1, col_w, h1.max(3.0), 1.5 * scale, l_col.with_opacity(op));
+        surface.fill_rounded_rect(x2, base_y - h2, col_w, h2.max(3.0), 1.5 * scale, r_col.with_opacity(op));
 
         let l_str = format_market_number(
             l_val * (p_l as f64),

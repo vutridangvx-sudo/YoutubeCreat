@@ -311,7 +311,11 @@ impl ParsedComposition {
                 let props: KineticHeadlineProps = serde_json::from_value(raw_props.clone())
                     .map_err(|e| format!("Invalid KineticHeadline props: {e}"))?;
                 let palette = resolve_palette(&props.theme);
-                let mut hero_accent = palette.resolve_accent(Some(&props.accent_color));
+                let mut hero_accent = if self_heal {
+                    palette.resolve_accent_raw(Some(&props.accent_color))
+                } else {
+                    palette.resolve_accent(Some(&props.accent_color))
+                };
                 if self_heal {
                     let (h_col, note) = heal_color_for_wcag(
                         hero_accent,
@@ -398,7 +402,11 @@ impl ParsedComposition {
                 let props: MetricCounterProps = serde_json::from_value(raw_props.clone())
                     .map_err(|e| format!("Invalid MetricCounter props: {e}"))?;
                 let palette = resolve_palette(&props.theme);
-                let mut hero_accent = palette.resolve_accent(Some(&props.accent_color));
+                let mut hero_accent = if self_heal {
+                    palette.resolve_accent_raw(Some(&props.accent_color))
+                } else {
+                    palette.resolve_accent(Some(&props.accent_color))
+                };
                 if self_heal {
                     let (h_col, note) = heal_color_for_wcag(
                         hero_accent,
@@ -430,8 +438,16 @@ impl ParsedComposition {
                 let props: EditorialVersusProps = serde_json::from_value(raw_props.clone())
                     .map_err(|e| format!("Invalid EditorialVersus props: {e}"))?;
                 let palette = resolve_palette(&props.theme);
-                let mut left_color = palette.resolve_accent(Some(&props.left_accent));
-                let mut right_color = palette.resolve_accent(Some(&props.right_accent));
+                let mut left_color = if self_heal {
+                    palette.resolve_accent_raw(Some(&props.left_accent))
+                } else {
+                    palette.resolve_accent(Some(&props.left_accent))
+                };
+                let mut right_color = if self_heal {
+                    palette.resolve_accent_raw(Some(&props.right_accent))
+                } else {
+                    palette.resolve_accent(Some(&props.right_accent))
+                };
                 if self_heal {
                     let panel_bg = if palette.is_transparent {
                         Rgba::rgb(0x14, 0x14, 0x13)
@@ -464,7 +480,11 @@ impl ParsedComposition {
                 let props: QuoteCardProps = serde_json::from_value(raw_props.clone())
                     .map_err(|e| format!("Invalid QuoteCard props: {e}"))?;
                 let palette = resolve_palette(&props.theme);
-                let mut hero_accent = palette.resolve_accent(Some(&props.accent_color));
+                let mut hero_accent = if self_heal {
+                    palette.resolve_accent_raw(Some(&props.accent_color))
+                } else {
+                    palette.resolve_accent(Some(&props.accent_color))
+                };
                 if self_heal {
                     let (h_col, note) = heal_color_for_wcag(
                         hero_accent,
@@ -523,7 +543,11 @@ impl ParsedComposition {
                 let props: TimelineMilestoneProps = serde_json::from_value(raw_props.clone())
                     .map_err(|e| format!("Invalid TimelineMilestone props: {e}"))?;
                 let palette = resolve_palette(&props.theme);
-                let mut hero_accent = palette.resolve_accent(Some(&props.accent_color));
+                let mut hero_accent = if self_heal {
+                    palette.resolve_accent_raw(Some(&props.accent_color))
+                } else {
+                    palette.resolve_accent(Some(&props.accent_color))
+                };
                 if self_heal {
                     let (h_col, note) = heal_color_for_wcag(
                         hero_accent,

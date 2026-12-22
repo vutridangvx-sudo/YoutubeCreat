@@ -2634,6 +2634,15 @@ def finalize_uploaded_episode_record(
 
     con = get_publish_db(db_path)
     try:
+        prev_rec = get_publication_record(con, ep_key)
+        prev_chk = dict(prev_rec.get("checklist") or {}) if isinstance(prev_rec.get("checklist"), dict) else {}
+        merged_chk = {
+            **{k: prev_chk[k] for k in ("priority_fast_track", "priority_score", "fast_track_reason") if k in prev_chk},
+            "mp4_uploaded": True,
+            "thumbnail_uploaded": bool(thumb_uploaded),
+            "srt_uploaded": bool(srt_uploaded),
+            "upload_method": upload_method,
+        }
         updated_rec = upsert_publication_record(
             con,
             episode_key=ep_key,
@@ -2654,12 +2663,7 @@ def finalize_uploaded_episode_record(
                 "uploaded_yt_channel_id": live_yt_channel_id,
                 "mp4_fingerprint": payload["mp4_fingerprint"],
                 "uploaded_at": now_iso,
-                "checklist": {
-                    "mp4_uploaded": True,
-                    "thumbnail_uploaded": bool(thumb_uploaded),
-                    "srt_uploaded": bool(srt_uploaded),
-                    "upload_method": upload_method,
-                },
+                "checklist": merged_chk,
                 "last_error": "; ".join(w for w in (warnings or []) if w),
             },
         )

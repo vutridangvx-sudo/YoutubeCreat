@@ -410,33 +410,56 @@ impl PreparedChart {
         let op = (p_in * fade_out).clamp(0.0, 1.0);
         let slide_y = (1.0 - p_in) * 18.0 * scale;
 
-        let (pad_top, pad_right, pad_bot, pad_left) = if !self.palette.is_transparent {
+        let is_ja_telop = is_wide && self.market == "ja";
+        let (pad_top, pad_right, mut pad_bot, pad_left) = if !self.palette.is_transparent {
             if is_wide {
-                (46.0 * scale, 72.0 * scale, 46.0 * scale, 72.0 * scale)
+                (
+                    48.0 * scale,
+                    84.0 * scale,
+                    (if is_ja_telop { 184.0 } else { 52.0 }) * scale,
+                    84.0 * scale,
+                )
             } else {
                 (185.0 * scale, 38.0 * scale, 465.0 * scale, 38.0 * scale)
             }
         } else if is_wide {
-            (72.0 * scale, 110.0 * scale, 96.0 * scale, 110.0 * scale)
+            (
+                68.0 * scale,
+                136.0 * scale,
+                (if is_ja_telop { 196.0 } else { 118.0 }) * scale,
+                136.0 * scale,
+            )
         } else {
             (235.0 * scale, 44.0 * scale, 475.0 * scale, 44.0 * scale)
         };
 
+        // Auto-fit plate height for horizontal bar charts with few bars (eliminates giant empty black voids!)
+        let is_horiz_bar = (self.mode == "bar_chart" || self.mode.is_empty())
+            && self.spec.orientation.trim().eq_ignore_ascii_case("horizontal");
+        let n_items = self.resolved_items().len();
+        if is_wide && is_horiz_bar && (1..=5).contains(&n_items) {
+            let max_avail_h = (hf - pad_top - pad_bot).max(260.0);
+            let desired_h = ((210.0 + (n_items as f32) * 112.0) * scale).clamp(360.0 * scale, max_avail_h);
+            if desired_h + 24.0 * scale < max_avail_h {
+                let extra = max_avail_h - desired_h;
+                pad_bot += extra * 0.62;
+            }
+        }
+
         let card_x = pad_left;
-        let card_y = pad_top + slide_y;
+        let card_y = (hf - pad_bot - (hf - pad_top - pad_bot).max(120.0)).max(pad_top) + slide_y;
         let card_w = (wf - pad_left - pad_right).max(120.0);
         let card_h = (hf - pad_top - pad_bot).max(120.0);
 
-        // Card container + crisp 1px border + top accent bar
+        // Card container + crisp 1px architectural border + Economist/FT top-left masthead tag
         if self.palette.is_transparent {
-            // Soft outer drop-shadow under floating RGBA card
             surface.fill_rounded_rect(
-                card_x + 6.0 * scale,
-                card_y + 10.0 * scale,
+                card_x + 5.0 * scale,
+                card_y + 8.0 * scale,
                 card_w,
                 card_h,
-                3.0 * scale,
-                Rgba::new(0, 0, 0, (125.0 * op) as u8),
+                2.0 * scale,
+                Rgba::new(0, 0, 0, (118.0 * op) as u8),
             );
         }
         surface.fill_rounded_rect(
@@ -444,7 +467,7 @@ impl PreparedChart {
             card_y,
             card_w,
             card_h,
-            2.5 * scale,
+            1.5 * scale,
             self.palette.card_bg.with_opacity(op),
         );
         let b_col = self.palette.card_border.with_opacity(op);
@@ -453,15 +476,23 @@ impl PreparedChart {
             card_y,
             card_w,
             card_h,
-            Some(((5.0 * scale).max(2.0), self.palette.top_strip.with_opacity(op))),
+            Some(((1.5 * scale).max(1.0), self.palette.top_strip.with_opacity(0.55 * op))),
             Some((1.0, b_col)),
             Some((1.0, b_col)),
             Some((1.0, b_col)),
         );
+        let in_pad_x = (if is_wide { 54.0 } else { 34.0 }) * scale;
+        // Signature Economist / FT short masthead tag bar aligned with inner left margin
+        surface.fill_rect(
+            card_x + in_pad_x,
+            card_y,
+            (76.0 * scale).min(card_w * 0.25),
+            (5.5 * scale).max(3.0),
+            self.palette.top_strip.with_opacity(op),
+        );
 
-        let in_pad_x = (if is_wide { 52.0 } else { 34.0 }) * scale;
-        let in_pad_top = (if is_wide { 36.0 } else { 32.0 }) * scale;
-        let in_pad_bot = (if is_wide { 26.0 } else { 24.0 }) * scale;
+        let in_pad_top = (if is_wide { 32.0 } else { 30.0 }) * scale;
+        let in_pad_bot = 24.0 * scale;
         let inner_x = card_x + in_pad_x;
         let inner_w = (card_w - 2.0 * in_pad_x).max(80.0);
         let mut cur_y = card_y + in_pad_top;
@@ -739,70 +770,140 @@ impl PreparedChart {
         let font_sz = (if is_wide { 21.0 } else { 23.0 }) * scale;
 
         if horiz {
-            let lbl_col_w = (pw * 0.28).clamp(120.0 * scale, 340.0 * scale);
-            let val_pad_r = 135.0 * scale;
-            let bar_area_x = px + lbl_col_w + 16.0 * scale;
-            let bar_area_w = (pw - lbl_col_w - val_pad_r - 16.0 * scale).max(60.0);
-            let row_h = ph / (n.max(1) as f32);
-            let bar_h = (row_h * 0.54).clamp(14.0 * scale, 58.0 * scale);
+            // Financial Times / Nikkei / Pew above-bar direct-label architecture:
+            // Full-width category label sits cleanly above each horizontal bar (zero cramped left sidebar!),
+            // top scale ticks anchor the eye, and large tabular value + delta callout sit at the bar end.
+            let top_scale_h = 24.0 * scale;
+            let val_pad_r = (if is_wide { 272.0 } else { 185.0 }) * scale;
+            let bar_area_x = px + 4.0 * scale;
+            let bar_area_w = (pw - val_pad_r - 8.0 * scale).max(80.0);
+            let usable_h = (ph - top_scale_h).max(60.0);
+            let row_h = (usable_h / (n.max(1) as f32)).min(118.0 * scale);
+            let block_tot_h = row_h * (n as f32);
+            let start_y = py + top_scale_h + ((usable_h - block_tot_h) * 0.35).max(0.0);
+            let lbl_sz = (if is_wide { 23.0 } else { 22.0 }) * scale;
+            let val_sz = (if is_wide { 28.0 } else { 25.0 }) * scale;
+            let bar_h = (row_h - lbl_sz * 1.35 - 14.0 * scale).clamp(18.0 * scale, 42.0 * scale);
+            let track_col = if self.palette.is_dark {
+                Rgba::new(237, 233, 223, (15.0 * op) as u8)
+            } else {
+                Rgba::new(24, 26, 28, (16.0 * op) as u8)
+            };
+            let base_val = items.first().map(|it| it.1).unwrap_or(0.0);
 
-            // Vertical grid lines
+            // Top X-axis scale ticks & clean solid vertical hairlines (FT / Economist style)
+            let tick_sz = 13.5 * scale;
             for g in 0..=4 {
-                let gx = bar_area_x + bar_area_w * ((g as f32) / 4.0);
-                draw_dashed_line(
-                    surface,
-                    gx,
+                let frac = (g as f32) / 4.0;
+                let gx = bar_area_x + bar_area_w * frac;
+                let line_w = if g == 0 { (2.0 * scale).max(1.2) } else { 1.0 };
+                let line_col = if g == 0 {
+                    self.palette.text_muted.with_opacity(0.65 * op)
+                } else {
+                    self.palette.grid_line.with_opacity(0.85 * op)
+                };
+                surface.fill_rect(gx, start_y - 4.0 * scale, line_w, block_tot_h + 6.0 * scale, line_col);
+                let tick_s = format_market_number(max_v * (frac as f64), 0, pre, suf, &self.market);
+                surface.draw_text(
+                    te,
+                    &tick_s,
+                    if g == 0 { gx } else { gx - 55.0 * scale },
                     py,
-                    gx,
-                    py + ph,
-                    1.0,
-                    self.palette.grid_line.with_opacity(op),
-                    scale,
+                    110.0 * scale,
+                    TextStyle {
+                        role: FontRole::Mono,
+                        size_px: tick_sz,
+                        line_height_px: tick_sz * 1.2,
+                        weight: 600,
+                        color: self.palette.text_muted.with_opacity(0.88 * op),
+                        align: Some(if g == 0 { Align::Left } else { Align::Center }),
+                    },
+                    None,
                 );
             }
 
             for (i, (lbl, val, custom_col, is_hi)) in items.iter().enumerate() {
-                let stagger = (i as f64) * (0.28 / (n.max(1) as f64));
+                let stagger = (i as f64) * (0.26 / (n.max(1) as f64));
                 let lp = ease_out_quart((prog - stagger) / (1.0 - stagger).max(0.25)) as f32;
                 let cur_v = (*val) * (lp as f64);
                 let w_bar = (((cur_v / max_v).clamp(0.0, 1.0)) as f32) * bar_area_w;
-                let cy = py + (i as f32) * row_h + (row_h - bar_h) * 0.5;
+                let row_top = start_y + (i as f32) * row_h + 6.0 * scale;
+                let bar_y = row_top + lbl_sz * 1.28 + 4.0 * scale;
                 let col = custom_col.unwrap_or(if *is_hi {
                     self.palette.accent_hi
                 } else {
                     self.palette.bar_neutral
                 });
 
+                // Direct above-bar category label
                 surface.draw_text(
                     te,
                     lbl,
-                    px,
-                    cy + (bar_h - font_sz * 1.2) * 0.5,
-                    lbl_col_w,
+                    bar_area_x + 8.0 * scale,
+                    row_top,
+                    bar_area_w + val_pad_r - 12.0 * scale,
                     TextStyle {
                         role: FontRole::Sans,
-                        size_px: font_sz,
-                        line_height_px: font_sz * 1.2,
-                        weight: if *is_hi { 800 } else { 700 },
-                        color: self.palette.text_main.with_opacity(op),
-                        align: Some(Align::Right),
+                        size_px: lbl_sz,
+                        line_height_px: lbl_sz * 1.22,
+                        weight: if *is_hi { 800 } else { 600 },
+                        color: (if *is_hi {
+                            self.palette.text_main
+                        } else {
+                            self.palette.text_main.with_opacity(0.88)
+                        })
+                        .with_opacity(op),
+                        align: None,
                     },
                     None,
                 );
-                surface.fill_rounded_rect(bar_area_x, cy, w_bar.max(2.0), bar_h, 3.0 * scale, col.with_opacity(op));
 
-                let val_txt = format_market_number(cur_v, dec, pre, suf, &self.market);
+                // Subtle 100% reference track + sharp print-grade bar (`1.5px` corner)
+                surface.fill_rounded_rect(bar_area_x, bar_y, bar_area_w, bar_h, 1.5 * scale, track_col);
+                surface.fill_rounded_rect(
+                    bar_area_x,
+                    bar_y,
+                    w_bar.max(3.0 * scale),
+                    bar_h,
+                    1.5 * scale,
+                    col.with_opacity(op),
+                );
+                if *is_hi && w_bar > 6.0 * scale {
+                    // Crisp bright end-cap rule for the hero bar
+                    surface.fill_rect(
+                        bar_area_x + w_bar - (3.0 * scale).max(1.5),
+                        bar_y,
+                        (3.0 * scale).max(1.5),
+                        bar_h,
+                        Rgba::rgb(255, 248, 225).with_opacity(0.85 * op),
+                    );
+                }
+
+                // Tabular value + optional delta vs baseline (#0)
+                let mut val_txt = format_market_number(cur_v, dec, pre, suf, &self.market);
+                if *is_hi && i > 0 && base_val > 1e-6 && lp > 0.82 {
+                    let pct_diff = ((*val - base_val) / base_val) * 100.0;
+                    if pct_diff.abs() >= 3.0 {
+                        let sign = if pct_diff > 0.0 { "+" } else { "" };
+                        let d_str = if self.market == "vi" || self.market == "de" || self.market == "pl" {
+                            format!(" ({sign}{:.1}%)", pct_diff).replace('.', ",")
+                        } else {
+                            format!(" ({sign}{:.1}%)", pct_diff)
+                        };
+                        val_txt.push_str(&d_str);
+                    }
+                }
                 surface.draw_text(
                     te,
                     &val_txt,
-                    bar_area_x + w_bar + 12.0 * scale,
-                    cy + (bar_h - font_sz * 1.2) * 0.5,
-                    val_pad_r + 40.0 * scale,
+                    bar_area_x + w_bar + 14.0 * scale,
+                    bar_y + (bar_h - val_sz * 1.16) * 0.5,
+                    val_pad_r + 36.0 * scale,
                     TextStyle {
                         role: FontRole::Mono,
-                        size_px: font_sz,
-                        line_height_px: font_sz * 1.2,
-                        weight: 800,
+                        size_px: if *is_hi { val_sz } else { val_sz * 0.90 },
+                        line_height_px: val_sz * 1.18,
+                        weight: if *is_hi { 900 } else { 700 },
                         color: (if *is_hi { col } else { self.palette.text_main }).with_opacity(op),
                         align: None,
                     },
@@ -810,10 +911,10 @@ impl PreparedChart {
                 );
             }
         } else {
-            // Vertical zero-baseline columns
-            let axis_l = 88.0 * scale;
-            let top_pad = 36.0 * scale;
-            let bot_lbl_h = 54.0 * scale;
+            // Vertical zero-baseline columns (The Economist / Bloomberg clean horizontal hairlines)
+            let axis_l = 92.0 * scale;
+            let top_pad = 38.0 * scale;
+            let bot_lbl_h = 56.0 * scale;
             let chart_x = px + axis_l;
             let chart_w = (pw - axis_l - 16.0 * scale).max(80.0);
             let chart_y = py + top_pad;
@@ -824,22 +925,25 @@ impl PreparedChart {
                 let frac = (g as f32) / 4.0;
                 let gy = base_y - chart_h * frac;
                 if g == 0 {
-                    surface.fill_rect(chart_x, gy, chart_w, 1.8 * scale, self.palette.grid_line.with_opacity(op));
-                } else {
-                    draw_dashed_line(
-                        surface,
+                    surface.fill_rect(
                         chart_x,
                         gy,
-                        chart_x + chart_w,
+                        chart_w,
+                        (2.2 * scale).max(1.5),
+                        self.palette.text_muted.with_opacity(0.68 * op),
+                    );
+                } else {
+                    surface.fill_rect(
+                        chart_x,
                         gy,
+                        chart_w,
                         1.0,
-                        self.palette.grid_line.with_opacity(op),
-                        scale,
+                        self.palette.grid_line.with_opacity(0.85 * op),
                     );
                 }
                 let tick_v = max_v * (frac as f64);
                 let tick_s = format_market_number(tick_v, 0, pre, suf, &self.market);
-                let tick_sz = (font_sz - 4.0 * scale).max(12.0);
+                let tick_sz = (font_sz - 4.5 * scale).max(12.0);
                 surface.draw_text(
                     te,
                     &tick_s,
@@ -859,7 +963,7 @@ impl PreparedChart {
             }
 
             let slot_w = chart_w / (n.max(1) as f32);
-            let bar_w = (slot_w * 0.54).clamp(18.0 * scale, 86.0 * scale);
+            let bar_w = (slot_w * 0.52).clamp(22.0 * scale, 102.0 * scale);
 
             for (i, (lbl, val, custom_col, is_hi)) in items.iter().enumerate() {
                 let stagger = (i as f64) * (0.28 / (n.max(1) as f64));
@@ -875,21 +979,31 @@ impl PreparedChart {
                 });
 
                 if h_bar > 1.0 {
-                    surface.fill_rounded_rect(bx, by, bar_w, h_bar, 3.0 * scale, col.with_opacity(op));
+                    surface.fill_rounded_rect(bx, by, bar_w, h_bar, 1.5 * scale, col.with_opacity(op));
+                    if *is_hi && h_bar > 5.0 * scale {
+                        surface.fill_rect(
+                            bx,
+                            by,
+                            bar_w,
+                            (3.0 * scale).max(1.5),
+                            Rgba::rgb(255, 248, 225).with_opacity(0.85 * op),
+                        );
+                    }
                 }
 
                 // Value label above bar
                 let val_txt = format_market_number(cur_v, dec, pre, suf, &self.market);
+                let v_sz = (font_sz + 3.0 * scale).max(16.0);
                 surface.draw_text(
                     te,
                     &val_txt,
                     chart_x + (i as f32) * slot_w,
-                    (by - font_sz * 1.35).max(py),
+                    (by - v_sz * 1.32).max(py),
                     slot_w,
                     TextStyle {
                         role: FontRole::Mono,
-                        size_px: font_sz,
-                        line_height_px: font_sz * 1.2,
+                        size_px: v_sz,
+                        line_height_px: v_sz * 1.18,
                         weight: 900,
                         color: (if *is_hi { col } else { self.palette.text_main }).with_opacity(op),
                         align: Some(Align::Center),
@@ -906,9 +1020,9 @@ impl PreparedChart {
                     slot_w,
                     TextStyle {
                         role: FontRole::Sans,
-                        size_px: (font_sz - 1.5 * scale).max(13.0),
+                        size_px: (font_sz - 1.0 * scale).max(13.0),
                         line_height_px: font_sz * 1.2,
-                        weight: 800,
+                        weight: if *is_hi { 800 } else { 700 },
                         color: self.palette.text_main.with_opacity(op),
                         align: Some(Align::Center),
                     },
@@ -969,15 +1083,21 @@ impl PreparedChart {
         let ch = (ph - top_pad - bot_h).max(60.0);
         let base_y = cy + ch;
 
-        // Horizontal Y grid
+        // Horizontal Y grid (FT / Economist clean solid hairlines + firm baseline)
         let tick_sz = 16.5 * scale;
         for g in 0..=4 {
             let frac = (g as f32) / 4.0;
             let gy = base_y - ch * frac;
             if g == 0 {
-                surface.fill_rect(cx, gy, cw, 1.8 * scale, self.palette.grid_line.with_opacity(op));
+                surface.fill_rect(
+                    cx,
+                    gy,
+                    cw,
+                    (2.0 * scale).max(1.4),
+                    self.palette.text_muted.with_opacity(0.68 * op),
+                );
             } else {
-                draw_dashed_line(surface, cx, gy, cx + cw, gy, 1.0, self.palette.grid_line.with_opacity(op), scale);
+                surface.fill_rect(cx, gy, cw, 1.0, self.palette.grid_line.with_opacity(0.85 * op));
             }
             let tv = y_min + y_span * (frac as f64);
             let ts = format_market_number(tv, 0, pre, suf, &self.market);
@@ -1139,38 +1259,64 @@ impl PreparedChart {
             }
 
             if let Some(&(lx, ly, lv)) = pts.last() {
+                // Dual-ring editorial data marker (FT / Bloomberg style, zero bubbly Bootstrap pill)
+                let r_out = 7.0 * scale;
+                let r_in = 3.5 * scale;
                 surface.fill_rounded_rect(
-                    lx - 6.0 * scale,
-                    ly - 6.0 * scale,
-                    12.0 * scale,
-                    12.0 * scale,
-                    6.0 * scale,
+                    lx - r_out,
+                    ly - r_out,
+                    r_out * 2.0,
+                    r_out * 2.0,
+                    r_out,
                     col.with_opacity(op),
                 );
+                surface.fill_rounded_rect(
+                    lx - r_in,
+                    ly - r_in,
+                    r_in * 2.0,
+                    r_in * 2.0,
+                    r_in,
+                    self.palette.card_bg.with_opacity(op),
+                );
                 let s_name = if !sr.name.trim().is_empty() {
-                    format!("{} · ", sr.name.trim())
+                    format!("{}  ", sr.name.trim())
                 } else {
                     String::new()
                 };
                 let pill_txt = format!("{s_name}{}", format_market_number(lv, dec, pre, suf, &self.market));
                 let p_st = TextStyle {
                     role: FontRole::Mono,
-                    size_px: 17.5 * scale,
+                    size_px: 18.0 * scale,
                     line_height_px: 22.0 * scale,
                     weight: 800,
-                    color: Rgba::rgb(255, 255, 255).with_opacity(op),
+                    color: self.palette.text_main.with_opacity(op),
                     align: None,
                 };
                 let pb_box = RenderSurface::measure_text(te, &pill_txt, pad_r + 20.0 * scale, p_st);
-                let bw = pb_box.width + 20.0 * scale;
+                let bw = pb_box.width + 22.0 * scale;
                 let bh = pb_box.height + 10.0 * scale;
-                let px_pill = (lx + 12.0 * scale).min(px + pw - bw);
+                let px_pill = (lx + 14.0 * scale).min(px + pw - bw);
                 let py_pill = (ly - bh * 0.5).clamp(py, (base_y - bh).max(py));
-                surface.fill_rounded_rect(px_pill, py_pill, bw, bh, 3.0 * scale, col.with_opacity(op));
+                let plate_bg = if self.palette.is_dark {
+                    Rgba::new(28, 30, 34, (236.0 * op) as u8)
+                } else {
+                    Rgba::new(250, 247, 240, (242.0 * op) as u8)
+                };
+                surface.fill_rounded_rect(px_pill, py_pill, bw, bh, 1.5 * scale, plate_bg);
+                surface.stroke_rect_borders(
+                    px_pill,
+                    py_pill,
+                    bw,
+                    bh,
+                    Some((1.0, self.palette.card_border.with_opacity(op))),
+                    Some((1.0, self.palette.card_border.with_opacity(op))),
+                    Some((1.0, self.palette.card_border.with_opacity(op))),
+                    Some(((3.5 * scale).max(2.0), col.with_opacity(op))),
+                );
                 surface.draw_text(
                     te,
                     &pill_txt,
-                    px_pill + 10.0 * scale,
+                    px_pill + 12.0 * scale,
                     py_pill + 5.0 * scale,
                     pad_r + 20.0 * scale,
                     p_st,
@@ -1292,31 +1438,37 @@ impl PreparedChart {
             }
         }
 
-        // Clean Editorial Legend Table (right side for 16:9, below ring for 9:16)
+        // Clean Editorial Legend Table with share micro-bars (Bloomberg / FT table style)
         let (leg_x, mut leg_y, leg_w) = if is_wide {
-            let lx = px + pw * 0.62;
-            let row_step = 48.0 * scale;
+            let lx = px + pw * 0.58;
+            let row_step = 56.0 * scale;
             let tot_h = (items.len().min(6) as f32) * row_step;
-            (lx, py + ((ph - tot_h) * 0.5).max(8.0), pw * 0.36)
+            (lx, py + ((ph - tot_h) * 0.5).max(8.0), pw * 0.40)
         } else {
-            (px + 20.0 * scale, py + ph * 0.68, pw - 40.0 * scale)
+            (px + 20.0 * scale, py + ph * 0.67, pw - 40.0 * scale)
         };
         let l_sz = (if is_wide { 21.0 } else { 22.0 }) * scale;
+        let track_bg = if self.palette.is_dark {
+            Rgba::new(237, 233, 223, (18.0 * op) as u8)
+        } else {
+            Rgba::new(24, 26, 28, (18.0 * op) as u8)
+        };
         for (i, (lbl, val, custom_col, _)) in items.iter().take(6).enumerate() {
             let col = custom_col
                 .unwrap_or(self.palette.series_colors[i % self.palette.series_colors.len()])
                 .with_opacity(op);
-            surface.fill_rounded_rect(leg_x, leg_y + 5.0 * scale, 16.0 * scale, 16.0 * scale, 2.0 * scale, col);
+            let share = (((*val).max(0.0) / total) * sweep_prog).clamp(0.0, 1.0) as f32;
+            surface.fill_rounded_rect(leg_x, leg_y + 6.0 * scale, 13.0 * scale, 13.0 * scale, 1.0 * scale, col);
             surface.draw_text(
                 te,
                 lbl,
-                leg_x + 28.0 * scale,
+                leg_x + 24.0 * scale,
                 leg_y,
-                leg_w * 0.65,
+                leg_w * 0.62,
                 TextStyle {
                     role: FontRole::Sans,
                     size_px: l_sz,
-                    line_height_px: l_sz * 1.25,
+                    line_height_px: l_sz * 1.22,
                     weight: 700,
                     color: self.palette.text_main.with_opacity(op),
                     align: None,
@@ -1333,14 +1485,23 @@ impl PreparedChart {
                 TextStyle {
                     role: FontRole::Mono,
                     size_px: l_sz,
-                    line_height_px: l_sz * 1.25,
+                    line_height_px: l_sz * 1.22,
                     weight: 800,
                     color: col,
                     align: Some(Align::Right),
                 },
                 None,
             );
-            leg_y += 46.0 * scale;
+            let bar_y = leg_y + l_sz * 1.38;
+            surface.fill_rect(leg_x + 24.0 * scale, bar_y, leg_w - 24.0 * scale, 3.0 * scale, track_bg);
+            surface.fill_rect(
+                leg_x + 24.0 * scale,
+                bar_y,
+                (leg_w - 24.0 * scale) * share,
+                3.0 * scale,
+                col,
+            );
+            leg_y += 54.0 * scale;
         }
     }
 
