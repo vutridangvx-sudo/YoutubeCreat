@@ -156,8 +156,12 @@ def _probe_cdp_endpoint(cdp_url: str, timeout_sec: float = 1.0) -> bool:
 def _has_initialized_profile_session(channel_id: str) -> bool:
     pdir = channel_profile_dir(channel_id)
     meta = _read_profile_meta(channel_id)
-    if meta.get("logged_in"):
+    if meta.get("logged_in") is False:
+        return False
+    if meta.get("logged_in") is True and str(meta.get("mode") or "") != "cdp_attach":
         return True
+    if str(meta.get("mode") or "") == "cdp_attach":
+        return False
     default_dir = pdir / "Default"
     cookies_file = default_dir / "Network" / "Cookies"
     alt_cookies = default_dir / "Cookies"
@@ -873,6 +877,8 @@ def execute_cdp_studio_upload(
 
         gate = _detect_login_or_challenge_gate(page.url or "", page)
         if gate["gated"]:
+            if mode == "persistent_profile":
+                _write_profile_meta(cid, {"logged_in": False, "mode": mode})
             return {
                 "ok": False,
                 "status": "browser_login_required",
@@ -1382,6 +1388,8 @@ def reply_studio_comments_cdp(
         time.sleep(3.0)
         gate = _detect_login_or_challenge_gate(page.url or "", page)
         if gate["gated"]:
+            if mode == "persistent_profile":
+                _write_profile_meta(channel_id, {"logged_in": False, "mode": mode})
             return {
                 "ok": False,
                 "status": "browser_login_required",
@@ -1541,6 +1549,8 @@ def post_community_update_cdp(
         time.sleep(2.5)
         gate = _detect_login_or_challenge_gate(page.url or "", page)
         if gate["gated"]:
+            if mode == "persistent_profile":
+                _write_profile_meta(cid, {"logged_in": False, "mode": mode})
             return {
                 "ok": False,
                 "status": "browser_login_required",
@@ -1635,6 +1645,8 @@ def update_video_title_cdp(
         time.sleep(2.8)
         gate = _detect_login_or_challenge_gate(page.url or "", page)
         if gate["gated"]:
+            if mode == "persistent_profile":
+                _write_profile_meta(channel_id, {"logged_in": False, "mode": mode})
             return {
                 "ok": False,
                 "status": "browser_login_required",
@@ -1728,6 +1740,8 @@ def probe_studio_video_reach_cdp(
         time.sleep(3.2)
         gate = _detect_login_or_challenge_gate(page.url or "", page)
         if gate["gated"]:
+            if mode == "persistent_profile":
+                _write_profile_meta(channel_id, {"logged_in": False, "mode": mode})
             return {
                 "ok": False,
                 "status": "browser_login_required",

@@ -732,6 +732,7 @@ def run_engagement_cycle(
         total_scheduled_videos += sched_cnt
         total_published_videos += pub_cnt
 
+        max_preview_slots = max(3, int(((dna.get("publish_policy") or {}).get("target_runway")) or 3))
         batch_slots = compute_batch_schedule_queue(
             channel_id=cid,
             market=market,
@@ -739,13 +740,18 @@ def run_engagement_cycle(
             ready_shorts=ready_shorts,
             existing_scheduled_eps=scheduled_eps,
             now_dt=now_dt,
-            max_items=3,
+            max_items=max_preview_slots,
         )
 
-        primary_ep = ready_longs[0] if ready_longs else (ready_shorts[0] if ready_shorts else (published_eps[0] if published_eps else None))
+        ep_by_key = {e["episode_key"]: e for e in (*ready_longs, *ready_shorts)}
+        first_slot = batch_slots[0] if batch_slots else None
+        primary_ep = (
+            ep_by_key.get(first_slot["episode_key"])
+            if first_slot and first_slot["episode_key"] in ep_by_key
+            else (ready_longs[0] if ready_longs else (ready_shorts[0] if ready_shorts else (published_eps[0] if published_eps else None)))
+        )
         engagement_pack = _extract_or_synthesize_posts(primary_ep, dna) if primary_ep else None
         links = _build_studio_links(binding, str(ch.get("brand_tag") or ""))
-        first_slot = batch_slots[0] if batch_slots else None
 
         channel_cards.append(
             {
@@ -1912,6 +1918,8 @@ def run_full_api_autopilot(
                     continue
 
         # Tier 2: Playwright CDP / Persistent Browser Profile
+        if cid in unauthorized_active_channels:
+            continue
         try:
             cdp_res = cdp_mod.execute_cdp_studio_upload(
                 Path(ep["plan_path"]),

@@ -35,7 +35,8 @@ class TestAutopilotPipeline(unittest.TestCase):
             )
             self.assertEqual(slot1, "2026-12-10T17:30")
 
-            # 2) Insert an existing scheduled episode on 2026-12-10T17:30 -> must jump to 2026-12-11T17:30
+            # 2) Insert an existing scheduled episode on 2026-12-10T17:30 (Thu).
+            # hokai_keizai_jp long schedule is [tue, thu, sat, sun] -> skips Fri 12-11 to Sat 2026-12-12T17:30.
             con = youtube_publisher.get_publish_db(db_p)
             try:
                 con.execute(
@@ -67,7 +68,7 @@ class TestAutopilotPipeline(unittest.TestCase):
                 now=now,
                 db_path=db_p,
             )
-            self.assertEqual(slot2, "2026-12-11T17:30")
+            self.assertEqual(slot2, "2026-12-12T17:30")
 
             # 3) kosmos_nauka_pl (pl sleep long) -> 03:30 VN
             slot_sleep = youtube_publisher.compute_next_golden_schedule_slot(

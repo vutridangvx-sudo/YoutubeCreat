@@ -240,6 +240,66 @@ class TestPublisherIntegration(unittest.TestCase):
         self.assertTrue(parser.parse_args(["review-queue", "--write-sheets"]).write_sheets)
         self.assertIsNone(parser.parse_args(["upload", "--plan", "p.json"]).title_index)
 
+    def test_batch_schedule_multi_daily_shorts_and_trend_priority(self) -> None:
+        import engagement_copilot
+
+        def _ep(slug: str, is_long: bool, score: float, fast: bool) -> dict:
+            return {
+                "episode_key": f"map_keizai_jp::{slug}::{'long' if is_long else 'short'}",
+                "episode_slug": slug,
+                "stream_type": "long" if is_long else "short",
+                "is_long_16x9": is_long,
+                "selected_title": slug,
+                "mp4_path": f"{slug}.mp4",
+                "selected_thumb_path": f"{slug}.jpg",
+                "srt_path": f"{slug}.srt",
+                "plan_path": "",
+                "publication": {
+                    "checklist": {
+                        "priority_fast_track": fast,
+                        "priority_score": score,
+                        "fast_track_reason": f"score={score}",
+                    }
+                    if fast
+                    else {}
+                },
+            }
+
+        now = dt.datetime(2026, 12, 22, 21, 30)
+        longs = [
+            _ep("ep02_tunnel", True, 80.0, False),
+            _ep("ep05_elec", True, 99.0, True),
+            _ep("ep04_suez", True, 94.0, True),
+        ]
+        shorts = [
+            _ep("ep02_tunnel", False, 80.0, False),
+            _ep("ep05_elec", False, 99.0, True),
+            _ep("ep05_elec__short_b", False, 98.5, True),
+            _ep("ep04_suez", False, 94.0, True),
+            _ep("ep04_suez__short_b", False, 93.5, True),
+        ]
+        slots = engagement_copilot.compute_batch_schedule_queue(
+            channel_id="map_keizai_jp",
+            market="ja",
+            ready_longs=longs,
+            ready_shorts=shorts,
+            existing_scheduled_eps=[],
+            now_dt=now,
+            max_items=10,
+        )
+        by_key = {s["episode_key"]: s["scheduled_vn_str"] for s in slots}
+        # Hot trend #1 (ep05) Long takes Dec 23 17:30 VN (19:30 JST), and its 2 shorts wait >=12h onto Dec 24 10:30 & 19:30 VN
+        self.assertEqual(by_key["map_keizai_jp::ep05_elec::long"], "2026-12-23 17:30")
+        self.assertEqual(by_key["map_keizai_jp::ep05_elec::short"], "2026-12-24 10:30")
+        self.assertEqual(by_key["map_keizai_jp::ep05_elec__short_b::short"], "2026-12-24 19:30")
+        # Hot trend #2 (ep04) Long takes Dec 24 17:30 VN, and its 2 shorts take Dec 25 10:30 & 19:30 VN
+        self.assertEqual(by_key["map_keizai_jp::ep04_suez::long"], "2026-12-24 17:30")
+        self.assertEqual(by_key["map_keizai_jp::ep04_suez::short"], "2026-12-25 10:30")
+        self.assertEqual(by_key["map_keizai_jp::ep04_suez__short_b::short"], "2026-12-25 19:30")
+        # Evergreen (ep02) follows on Dec 25 17:30 VN + Dec 26 10:30 VN
+        self.assertEqual(by_key["map_keizai_jp::ep02_tunnel::long"], "2026-12-25 17:30")
+        self.assertEqual(by_key["map_keizai_jp::ep02_tunnel::short"], "2026-12-26 10:30")
+
 
 if __name__ == "__main__":
     unittest.main()
