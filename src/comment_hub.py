@@ -576,8 +576,8 @@ def sync_video_comments_ytdlp(
         "getcomments": True,
         "extractor_args": {
             "youtube": {
-                "max_comments": [str(max_comments), str(max_comments), "0", "0"],
-                "comment_sort": ["top"],
+                "max_comments": [str(max_comments * 2), str(max_comments), str(max_comments * 2), "20"],
+                "comment_sort": ["new"],
             }
         },
     }
@@ -585,20 +585,31 @@ def sync_video_comments_ytdlp(
         info = ydl.extract_info(video_url, download=False) or {}
         raw_comments = info.get("comments") or []
 
+    replied_roots: set[str] = set()
+    for rc in raw_comments:
+        parent_id = str(rc.get("parent") or "")
+        if parent_id and parent_id != "root" and rc.get("author_is_uploader"):
+            replied_roots.add(parent_id)
+
     normalized: list[dict[str, Any]] = []
-    for rc in raw_comments[:max_comments]:
+    for rc in raw_comments:
         if rc.get("parent") and rc.get("parent") != "root":
             continue
+        if rc.get("author_is_uploader"):
+            continue
+        cid_str = str(rc.get("id") or "")
         normalized.append(
             {
-                "comment_id": str(rc.get("id") or ""),
+                "comment_id": cid_str,
                 "author": str(rc.get("author") or ""),
                 "text": str(rc.get("text") or ""),
                 "likes": int(rc.get("like_count") or 0),
-                "published_time_text": str(rc.get(" _time_text") or rc.get("time_text") or ""),
-                "has_creator_reply": bool(rc.get("author_is_uploader")),
+                "published_time_text": str(rc.get("_time_text") or rc.get("time_text") or ""),
+                "has_creator_reply": cid_str in replied_roots,
             }
         )
+        if len(normalized) >= max_comments:
+            break
 
     saved = upsert_viewer_comments(
         con,
@@ -631,7 +642,7 @@ def sync_video_comments_oauth(
                 "part": "snippet,replies",
                 "videoId": youtube_video_id,
                 "maxResults": min(100, max_comments),
-                "order": "relevance",
+                "order": "time",
                 "textFormat": "plainText",
             },
             headers={"Authorization": f"Bearer {access_token}"},
@@ -644,6 +655,9 @@ def sync_video_comments_oauth(
     for it in items:
         top = ((it.get("snippet") or {}).get("topLevelComment") or {})
         snip = top.get("snippet") or {}
+        top_author_ch = (((snip.get("authorChannelId") or {}).get("value")) or "")
+        if yt_channel_uc_id and top_author_ch == yt_channel_uc_id:
+            continue
         replies_list = ((it.get("replies") or {}).get("comments") or [])
         creator_replied = False
         if yt_channel_uc_id:

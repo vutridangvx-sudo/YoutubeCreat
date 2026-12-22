@@ -49,10 +49,13 @@ from youtube_publisher import (  # noqa: E402
     finalize_uploaded_episode_record,
     get_channel_binding,
     get_publish_db,
+    get_valid_upload_token,
     load_all_channel_configs,
     log_audit_event,
     prepare_validated_upload_context,
+    upload_token_path,
     upsert_channel_binding,
+    verify_and_fix_live_video_language,
 )
 
 BROWSER_PROFILES_DIR = ROOT_DIR / "data" / "browser_profiles"
@@ -540,6 +543,100 @@ def _click_visible_selector(page: Any, selectors: list[str], *, inside_dialog: b
     return bool(res)
 
 
+def _is_upload_progress_text_complete(txt: str, *, dom_uploading: bool = False) -> bool:
+    """
+    Pure helper: return True ONLY when MP4 byte upload has reached 100% and moved to
+    post-upload Processing / Checks / Complete.
+
+    Guards against false positives in Vietnamese/localized YouTube Studio such as:
+      - "Đang tải lên 4% ... Còn 3 phút để hoàn tất" (contains "hoàn tất" while at 4%!)
+      - "Đã tải được 4%" / "Uploading 12% ... Processing will begin shortly" (contains "processing" while at 12%!)
+    """
+    if dom_uploading:
+        return False
+    raw = (txt or "").strip()
+    if not raw:
+        return False
+    low = raw.lower()
+
+    pct_matches = [int(m.group(1)) for m in re.finditer(r"(\d{1,3})\s*%", raw)]
+    is_byte_transfer_phrase = any(
+        tok in low
+        for tok in (
+            "đang tải",
+            "đã tải được",
+            "đã tải lên",
+            "tải video lên",
+            "uploading",
+            "uploaded",
+            "アップロード中",
+            "アップロード済",
+            "przesyłanie",
+            "przesłano",
+            "wird hochgeladen",
+            "hochgeladen",
+        )
+    )
+    if pct_matches:
+        # If any percentage < 100 is shown during byte transfer (e.g. "Đang tải lên 4% • Còn 2 phút để hoàn tất"),
+        # byte upload is NOT finished yet even if "hoàn tất" or "processing will begin shortly" appears!
+        if is_byte_transfer_phrase and min(pct_matches) < 100:
+            return False
+        if max(pct_matches) >= 100 and is_byte_transfer_phrase:
+            return True
+
+    # Reject phrases that talk about future processing/completion ("will begin shortly", "còn ... để hoàn tất")
+    future_wait_phrases = (
+        "processing will begin",
+        "sẽ bắt đầu",
+        "để hoàn tất",
+        "còn ",
+        "remaining",
+        "left",
+        "残り",
+    )
+    if is_byte_transfer_phrase and any(fp in low for fp in future_wait_phrases):
+        return False
+
+    completed_stage_tokens = (
+        "processing hd",
+        "processing sd",
+        "processing up to",
+        "processing video",
+        "checks complete",
+        "check complete",
+        "checking ",
+        "finished processing",
+        "upload complete",
+        "đang xử lý bản",
+        "đang xử lý video",
+        "đang xử lý ở độ phân giải",
+        "đã tải lên xong",
+        "tải lên hoàn tất",
+        "kiểm tra xong",
+        "đang kiểm tra",
+        "処理中",
+        "チェック完了",
+        "アップロード完了",
+        "przetwarzanie wersji",
+        "zakończono przesyłanie",
+        "weryfikacja",
+        "verarbeitung",
+        "upload abgeschlossen",
+        "überprüfung",
+    )
+    if any(tok in low for tok in completed_stage_tokens):
+        return True
+
+    # Fallback when no byte-transfer phrase is present at all (only pure processing/checks label)
+    if not is_byte_transfer_phrase and any(
+        tok in low for tok in ("processing", "đang xử lý", "przetwarzanie")
+    ) and not any(fp in low for fp in future_wait_phrases):
+        return True
+
+    return False
+
+
 def _wait_for_upload_bytes_complete(page: Any, *, timeout_sec: float = 1800.0) -> dict[str, Any]:
     """
     Ensure 100% of the MP4 file bytes finished uploading to YouTube before closing the Studio tab.
@@ -547,46 +644,37 @@ def _wait_for_upload_bytes_complete(page: Any, *, timeout_sec: float = 1800.0) -
     """
     deadline = time.monotonic() + max(30.0, timeout_sec)
     last_label = ""
+    seen_progress_ui = False
     while time.monotonic() < deadline:
         state = page.evaluate(
             """() => {
                 const dlg = document.querySelector('ytcp-uploads-dialog');
-                if (!dlg) return { dialog_gone: true, txt: '' };
-                const prog = dlg.querySelector('ytcp-video-upload-progress, .progress-label');
-                const txt = prog ? (prog.innerText || prog.textContent || '').trim() : '';
+                if (!dlg) return { dialog_gone: true, txt: '', dom_uploading: false };
+                const progEl = dlg.querySelector('ytcp-video-upload-progress');
+                const lblEl = dlg.querySelector('ytcp-video-upload-progress .progress-label, .progress-label');
+                const txt = ((lblEl ? lblEl.innerText : '') || (progEl ? progEl.innerText : '') || '').trim();
+                const domUploading = Boolean(
+                    progEl && (progEl.hasAttribute('uploading') || progEl.uploading === true)
+                );
                 const doneBtn = dlg.querySelector('#done-button');
                 const doneDisabled = doneBtn ? (doneBtn.hasAttribute('disabled') || doneBtn.getAttribute('aria-disabled') === 'true') : true;
-                return { dialog_gone: false, txt, done_disabled: doneDisabled };
+                return { dialog_gone: false, txt, dom_uploading: domUploading, done_disabled: doneDisabled };
             }"""
         )
         if state.get("dialog_gone"):
             return {"completed": True, "detail": "dialog_closed"}
 
         txt = str(state.get("txt") or "")
-        low = txt.lower()
-        last_label = txt
-        # Signals that byte transfer reached 100% and YouTube moved to Processing / Checks / Complete
-        uploading_pct = re.search(r"(\d{1,3})\s*%", txt)
-        if any(
-            tok in low
-            for tok in (
-                "processing",
-                "checks complete",
-                "check complete",
-                "finished processing",
-                "đang xử lý",
-                "kiểm tra xong",
-                "hoàn tất",
-                "処理中",
-                "チェック完了",
-                "przetwarzanie",
-                "weryfikacja",
-                "verarbeitung",
-                "überprüfung",
-            )
-        ) or (uploading_pct and int(uploading_pct.group(1)) >= 100):
+        dom_uploading = bool(state.get("dom_uploading", False))
+        if txt:
+            seen_progress_ui = True
+            last_label = txt
+
+        if _is_upload_progress_text_complete(txt, dom_uploading=dom_uploading):
             return {"completed": True, "detail": txt or "100%"}
 
+        # If upload progress text hasn't populated yet in the first few seconds, keep waiting
+        _ = seen_progress_ui
         time.sleep(2.0)
 
     return {"completed": False, "detail": last_label or "upload_progress_timeout"}
@@ -673,6 +761,63 @@ def login_channel_browser_profile(
     }
 
 
+def _set_input_files_cdp_safe(page: Any, locator: Any, file_path: Path) -> None:
+    """Attach local files of any size to `<input type=file>`, bypassing Playwright CDP's 50 MB WebSocket limit."""
+    resolved = str(file_path.resolve())
+    try:
+        size_bytes = file_path.stat().st_size
+    except OSError:
+        size_bytes = 0
+    if size_bytes <= 45 * 1024 * 1024:
+        try:
+            locator.set_input_files(resolved)
+            return
+        except Exception as exc:
+            if "50Mb" not in str(exc) and "50MB" not in str(exc):
+                raise
+    cdp = page.context.new_cdp_session(page)
+    try:
+        doc = cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})
+        root_id = int(doc["root"]["nodeId"])
+        res = cdp.send(
+            "DOM.querySelector",
+            {
+                "nodeId": root_id,
+                "selector": 'ytcp-uploads-file-picker input[type="file"], input[type="file"][name="Filedata"]',
+            },
+        )
+        node_id = int(res.get("nodeId") or 0)
+        if not node_id:
+            handle = locator.element_handle()
+            if handle is None:
+                raise RuntimeError("Không tìm thấy element_handle của input[type=file] để gắn file qua CDP.")
+            try:
+                obj_info = cdp.send("DOM.describeNode", {"nodeId": root_id})  # fallback check
+                _ = obj_info
+                # Resolve via JS Runtime.evaluate returning objectId of the visible/first file input
+                ev = cdp.send(
+                    "Runtime.evaluate",
+                    {
+                        "expression": (
+                            "(() => { const el = document.querySelector('ytcp-uploads-file-picker input[type=\"file\"]') "
+                            "|| document.querySelector('input[type=\"file\"][name=\"Filedata\"]'); return el; })()"
+                        ),
+                    },
+                )
+                obj_id = (ev.get("result") or {}).get("objectId")
+                if not obj_id:
+                    raise RuntimeError("CDP không tìm thấy input[type=file] trong YouTube Studio.")
+                cdp.send("DOM.setFileInputFiles", {"objectId": obj_id, "files": [resolved]})
+                return
+            finally:
+                with contextlib.suppress(Exception):
+                    handle.dispose()
+        cdp.send("DOM.setFileInputFiles", {"nodeId": node_id, "files": [resolved]})
+    finally:
+        with contextlib.suppress(Exception):
+            cdp.detach()
+
+
 def execute_cdp_studio_upload(
     plan_path: Path,
     *,
@@ -716,11 +861,11 @@ def execute_cdp_studio_upload(
     srt_file = ctx["srt_file"]
 
     expected_uc = str(binding.get("bound_yt_channel_id") or "").strip()
-    upload_url = (
-        f"https://studio.youtube.com/channel/{expected_uc}/videos/upload?d=ud"
-        if expected_uc.startswith("UC")
-        else "https://studio.youtube.com"
-    )
+    expected_handle = str(binding.get("bound_yt_handle") or "").strip()
+    expected_title = str(binding.get("bound_yt_title") or "").strip()
+    # Navigate to Studio root first so Brand Account DELEGATED_SESSION_ID initializes cleanly
+    # (direct `/channel/<UC>/videos/upload?d=ud` throws Studio's "Rất tiếc" page on multi-brand sessions).
+    upload_url = "https://studio.youtube.com"
 
     warnings: list[str] = []
     with BrowserSessionManager(
@@ -730,7 +875,7 @@ def execute_cdp_studio_upload(
         headless=headless,
     ) as (page, mode):
         page.goto(upload_url, wait_until="domcontentloaded", timeout=60000)
-        time.sleep(2.5)
+        time.sleep(3.5)
 
         gate = _detect_login_or_challenge_gate(page.url or "", page)
         if gate["gated"]:
@@ -748,6 +893,43 @@ def execute_cdp_studio_upload(
             }
 
         live_ident = _extract_live_studio_identity(page)
+        # If shared browser is currently on a sibling Brand Account, switch via Studio's top-right Avatar menu
+        if expected_uc and live_ident.get("studio_uc_id") != expected_uc:
+            cfgs_all = load_all_channel_configs()
+            ch_name_cfg = str((cfgs_all.get(cid) or {}).get("channel_name") or "").strip()
+            brand_tag_cfg = str((cfgs_all.get(cid) or {}).get("brand_tag") or "").strip()
+            match_tokens = [t for t in (expected_handle, brand_tag_cfg, expected_title, ch_name_cfg) if t]
+            if match_tokens:
+                page.evaluate(
+                    """() => {
+                        const av = document.querySelector('#avatar-btn, ytcp-button#avatar-btn, button#avatar-btn');
+                        if (av) av.click();
+                    }"""
+                )
+                time.sleep(1.2)
+                page.evaluate(
+                    """() => {
+                        const items = Array.from(document.querySelectorAll('tp-yt-paper-item, ytd-compact-link-renderer, a'));
+                        const sw = items.find(e => /chuyển đổi tài khoản|switch account|アカウントを切り替える|konto wechseln|przełącz konto/i.test(e.innerText || ''));
+                        if (sw) sw.click();
+                    }"""
+                )
+                time.sleep(2.0)
+                switched = page.evaluate(
+                    """(tokens) => {
+                        const rows = Array.from(document.querySelectorAll('ytd-account-item-renderer'));
+                        for (const tok of tokens) {
+                            const lowTok = tok.toLowerCase();
+                            const hit = rows.find(r => (r.innerText || '').toLowerCase().includes(lowTok));
+                            if (hit) { hit.click(); return true; }
+                        }
+                        return false;
+                    }""",
+                    match_tokens,
+                )
+                if switched:
+                    time.sleep(4.5)
+                    live_ident = _extract_live_studio_identity(page)
         con = get_publish_db(db_path)
         try:
             verified_ch = verify_and_bind_live_studio_channel(con, cid, live_ident)
@@ -764,20 +946,46 @@ def execute_cdp_studio_upload(
             },
         )
 
-        # Open Upload picker if landing on Studio Dashboard instead of `?d=ud`
-        picker = page.locator('ytcp-uploads-file-picker input[type="file"], input[type="file"][name="Filedata"]').first
-        if picker.count() == 0:
-            _click_visible_selector(page, ["#create-icon", "ytcp-button#create-icon"], inside_dialog=False)
-            time.sleep(0.8)
-            _click_visible_selector(page, ["#text-item-0", "tp-yt-paper-item#text-item-0"], inside_dialog=False)
-            time.sleep(1.0)
-            picker = page.locator('ytcp-uploads-file-picker input[type="file"], input[type="file"][name="Filedata"]').first
+        # Open Upload picker (wait for `?d=ud` auto-dialog, or click Create -> Upload videos with retry)
+        picker_sel = 'ytcp-uploads-file-picker input[type="file"], input[type="file"][name="Filedata"]'
+        picker = page.locator(picker_sel).first
+        for attempt in range(8):
+            if picker.count() > 0:
+                break
+            if attempt >= 1:
+                clicked_create = _click_visible_selector(
+                    page,
+                    [
+                        "#upload-icon",
+                        "ytcp-button#upload-icon",
+                        "#create-icon",
+                        "ytcp-button#create-icon",
+                        "ytcp-header #create-icon",
+                        'button[aria-label="Tạo"]',
+                        'button[aria-label="Create"]',
+                        'button[aria-label="作成"]',
+                    ],
+                    inside_dialog=False,
+                )
+                if clicked_create:
+                    time.sleep(0.9)
+                    _click_visible_selector(
+                        page,
+                        [
+                            "#text-item-0",
+                            "tp-yt-paper-item#text-item-0",
+                            "ytcp-text-menu tp-yt-paper-item:first-child",
+                        ],
+                        inside_dialog=False,
+                    )
+            time.sleep(1.5)
+            picker = page.locator(picker_sel).first
 
         picker.wait_for(state="attached", timeout=25000)
-        picker.set_input_files(str(mp4_file))
+        _set_input_files_cdp_safe(page, picker, mp4_file)
 
-        # Wait for Details editor dialog to render
-        page.locator("ytcp-uploads-dialog").wait_for(state="visible", timeout=60000)
+        # Wait for Details editor dialog to render (custom element host may report hidden in Playwright)
+        page.locator("ytcp-uploads-dialog").wait_for(state="attached", timeout=60000)
         page.locator(
             'ytcp-uploads-dialog #title-textarea #textbox[contenteditable="true"], ytcp-video-title #textbox[contenteditable="true"]'
         ).first.wait_for(state="visible", timeout=45000)
@@ -995,6 +1203,24 @@ def execute_cdp_studio_upload(
             inside_dialog=False,
         )
         time.sleep(1.0)
+
+    # Post-upload guard: Studio CDP uploads can inherit browser default `en-US` audio language;
+    # if an upload OAuth token exists for this channel, verify and patch to the channel language.
+    lang_check: dict[str, Any] = {"checked": False, "fixed": False}
+    expected_lang = str((ctx.get("payload") or {}).get("language") or "").strip()
+    if expected_lang and video_id and upload_token_path(cid).is_file():
+        try:
+            import httpx
+
+            access_token, _ = get_valid_upload_token(cid)
+            with httpx.Client(timeout=30.0) as http:
+                lang_check = verify_and_fix_live_video_language(
+                    http, access_token, video_id, expected_lang
+                )
+            if lang_check.get("warning"):
+                warnings.append(str(lang_check["warning"]))
+        except Exception as l_exc:
+            warnings.append(f"Chưa thể kiểm tra ngôn ngữ sau CDP upload: {l_exc}")
 
     fin = finalize_uploaded_episode_record(
         context=ctx,
@@ -1318,6 +1544,216 @@ def post_community_update_cdp(
     }
 
 
+def update_video_title_cdp(
+    channel_id: str,
+    video_id: str,
+    new_title: str,
+    *,
+    cdp_url: str = "",
+    db_path: Path | None = None,
+    headless: bool = False,
+) -> dict[str, Any]:
+    """
+    Tier-2 Zero-API Studio Metadata Editor:
+    Safely updates the live Title of `video_id` on `studio.youtube.com/video/<id>/edit`,
+    verifying channel `UC...` binding before touching the form and strictly respecting auth gates.
+    """
+    clean_title = (new_title or "").strip()
+    if not clean_title or len(clean_title) > 100:
+        raise ValueError(f"Tiêu đề mới không hợp lệ hoặc vượt 100 ký tự: `{clean_title}`")
+
+    cfgs = load_all_channel_configs()
+    dna = cfgs.get(channel_id) or {}
+    con = get_publish_db(db_path)
+    try:
+        binding = get_channel_binding(con, channel_id, cfg=dna)
+    finally:
+        con.close()
+
+    edit_url = f"https://studio.youtube.com/video/{video_id}/edit"
+    with BrowserSessionManager(
+        channel_id,
+        cdp_url=cdp_url,
+        chrome_profile_label=str(binding.get("chrome_profile_label") or ""),
+        headless=headless,
+    ) as (page, mode):
+        page.goto(edit_url, wait_until="domcontentloaded", timeout=60000)
+        time.sleep(2.8)
+        gate = _detect_login_or_challenge_gate(page.url or "", page)
+        if gate["gated"]:
+            return {
+                "ok": False,
+                "status": "browser_login_required",
+                "channel_id": channel_id,
+                "login_cmd": build_login_command(channel_id),
+            }
+
+        ident = _extract_live_studio_identity(page)
+        if ident.get("studio_uc_id", "").startswith("UC"):
+            con = get_publish_db(db_path)
+            try:
+                verify_and_bind_live_studio_channel(con, channel_id, ident, cfg=dna)
+            finally:
+                con.close()
+
+        ok_fill = _fill_studio_textbox(
+            page,
+            [
+                "ytcp-social-suggestions-textbox#title-textarea #textbox[contenteditable='true']",
+                "#title-textarea #textbox[contenteditable='true']",
+                "ytcp-video-title #textbox[contenteditable='true']",
+            ],
+            clean_title,
+        )
+        if not ok_fill:
+            raise RuntimeError(f"Không tìm thấy ô Tiêu đề trên trang Studio Edit của `{video_id}`.")
+
+        time.sleep(0.8)
+        clicked_save = _click_visible_selector(
+            page,
+            ["ytcp-button#save:not([disabled])", "#save:not([disabled])", "ytcp-button#save"],
+            inside_dialog=False,
+        )
+        if not clicked_save:
+            raise RuntimeError(f"Không bấm được nút Lưu (Save) trên Studio Edit của `{video_id}`.")
+
+        # Wait up to 12s for Save button to become disabled (saved state)
+        deadline = time.monotonic() + 12.0
+        while time.monotonic() < deadline:
+            saved_done = page.evaluate(
+                """() => {
+                    const btn = document.querySelector('ytcp-button#save, #save');
+                    if (!btn) return false;
+                    return btn.hasAttribute('disabled') || btn.getAttribute('aria-disabled') === 'true';
+                }"""
+            )
+            if saved_done:
+                break
+            time.sleep(0.6)
+
+    return {
+        "ok": True,
+        "method": f"playwright_cdp:{mode}",
+        "channel_id": channel_id,
+        "youtube_video_id": video_id,
+        "new_title": clean_title,
+        "studio_url": edit_url,
+    }
+
+
+def probe_studio_video_reach_cdp(
+    channel_id: str,
+    video_id: str,
+    *,
+    cdp_url: str = "",
+    db_path: Path | None = None,
+    view_metrics_db: Path | None = None,
+    headless: bool = False,
+) -> dict[str, Any]:
+    """
+    Read Thumbnail `Impressions` and `CTR (%)` from YouTube Studio Reach Analytics tab
+    for Tier-2 channels without Analytics OAuth, persisting into `data/view_metrics.db`.
+    """
+    from youtube_analytics_ro import DEFAULT_DB_PATH as DEFAULT_ANALYTICS_DB, get_db as get_analytics_db, upsert_video_analytics
+
+    cfgs = load_all_channel_configs()
+    dna = cfgs.get(channel_id) or {}
+    con = get_publish_db(db_path)
+    try:
+        binding = get_channel_binding(con, channel_id, cfg=dna)
+    finally:
+        con.close()
+
+    reach_url = f"https://studio.youtube.com/video/{video_id}/analytics/tab-reach_viewers/period-default"
+    with BrowserSessionManager(
+        channel_id,
+        cdp_url=cdp_url,
+        chrome_profile_label=str(binding.get("chrome_profile_label") or ""),
+        headless=headless,
+    ) as (page, mode):
+        page.goto(reach_url, wait_until="domcontentloaded", timeout=60000)
+        time.sleep(3.2)
+        gate = _detect_login_or_challenge_gate(page.url or "", page)
+        if gate["gated"]:
+            return {
+                "ok": False,
+                "status": "browser_login_required",
+                "channel_id": channel_id,
+            }
+
+        ident = _extract_live_studio_identity(page)
+        if ident.get("studio_uc_id", "").startswith("UC"):
+            con = get_publish_db(db_path)
+            try:
+                verify_and_bind_live_studio_channel(con, channel_id, ident, cfg=dna)
+            finally:
+                con.close()
+
+        extracted = page.evaluate(
+            """() => {
+                const cards = Array.from(document.querySelectorAll('yta-key-metric-card, yta-key-metric-block, .metric-card'));
+                const out = [];
+                for (const c of cards) {
+                    const txt = (c.innerText || c.textContent || '').trim();
+                    if (txt) out.push(txt);
+                }
+                return out;
+            }"""
+        )
+
+    impressions: int | None = None
+    ctr_pct: float | None = None
+    imp_labels = ("impressions", "lượt hiển thị", "インプレッション", "wyświetlenia miniatur", "impressionen")
+    ctr_labels = ("click-through", "tỷ lệ nhấp", "クリック率", "ctr", "klickrate")
+
+    for block in extracted or []:
+        low = str(block).lower()
+        if any(k in low for k in ctr_labels):
+            m_pct = re.search(r"(\d+(?:[.,]\d+)?)\s*%", low)
+            if m_pct:
+                ctr_pct = float(m_pct.group(1).replace(",", "."))
+        elif any(k in low for k in imp_labels):
+            m_num = re.search(r"(\d[\d.,\s]*)(?:\s*([kmb]|nghìn|triệu|万))?", low)
+            if m_num:
+                raw_n = re.sub(r"[^\d.,]", "", m_num.group(1))
+                unit = (m_num.group(2) or "").strip()
+                try:
+                    if unit in ("k", "nghìn"):
+                        impressions = int(round(float(raw_n.replace(",", ".")) * 1_000))
+                    elif unit in ("m", "triệu"):
+                        impressions = int(round(float(raw_n.replace(",", ".")) * 1_000_000))
+                    elif unit == "万":
+                        impressions = int(round(float(raw_n.replace(",", ".")) * 10_000))
+                    else:
+                        impressions = int(re.sub(r"[^\d]", "", raw_n) or "0")
+                except ValueError:
+                    pass
+
+    if impressions is not None or ctr_pct is not None:
+        acon = get_analytics_db(view_metrics_db or DEFAULT_ANALYTICS_DB)
+        try:
+            upsert_video_analytics(
+                acon,
+                video_key=f"yt:{video_id}",
+                channel_id=channel_id,
+                impressions=impressions,
+                ctr_pct=ctr_pct,
+                source="studio_cdp",
+            )
+            acon.commit()
+        finally:
+            acon.close()
+
+    return {
+        "ok": ctr_pct is not None or impressions is not None,
+        "mode": mode,
+        "channel_id": channel_id,
+        "youtube_video_id": video_id,
+        "impressions": impressions,
+        "ctr_pct": ctr_pct,
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Playwright CDP & Persistent Browser Studio Automation")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1353,6 +1789,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_cp.add_argument("--plan", required=True)
     p_cp.add_argument("--cdp-url", default="")
     p_cp.add_argument("--json", action="store_true")
+
+    p_ut = sub.add_parser("update-title", help="Update live video Title on YouTube Studio Edit via CDP (0 API)")
+    p_ut.add_argument("--channel", required=True)
+    p_ut.add_argument("--video-id", required=True)
+    p_ut.add_argument("--title", required=True)
+    p_ut.add_argument("--cdp-url", default="")
     return p
 
 
@@ -1430,6 +1872,16 @@ def main() -> int:
     if args.cmd == "community-post":
         res = post_community_update_cdp(
             Path(args.plan).resolve(),
+            cdp_url=args.cdp_url,
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("ok") else 1
+
+    if args.cmd == "update-title":
+        res = update_video_title_cdp(
+            args.channel,
+            args.video_id,
+            args.title,
             cdp_url=args.cdp_url,
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))

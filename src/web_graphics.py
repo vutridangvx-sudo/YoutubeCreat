@@ -24,6 +24,7 @@ import base64
 import io
 import json
 import math
+import os
 import subprocess
 import threading
 from pathlib import Path
@@ -31,6 +32,14 @@ from typing import Any, Iterator
 
 import numpy as np
 from PIL import Image
+
+from rust_render_bridge import (
+    RUST_NATIVE_CHART_MODES,
+    is_rust_render_ready,
+    iter_rust_chart_rgba,
+    render_rust_chart_media,
+    render_rust_chart_still,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 GRAPHICS_DIR = ROOT_DIR / "assets" / "graphics"
@@ -844,18 +853,26 @@ def iter_web_chart_rgba(
     *,
     use_browser_pool: bool = True,
     capture_mode: str = "auto",
+    backend: str = "auto",
 ) -> Iterator[bytes]:
     """
-    Deterministically renders animated ECharts/Rough.js chart frames as raw RGBA bytes.
-
-    Performance optimizations:
-      - `use_browser_pool=True` reuses a persistent headless Chromium process (eliminates
-        ~1s cold-boot per chart).
-      - `capture_mode="auto"` uses fast CDP JPEG (q=96) for opaque charts (`dark_editorial`,
-        `parchment`) and PNG only for `transparent_overlay` (alpha required), cutting
-        per-frame screenshot IPC + decode latency by ~3-5x. Pass `capture_mode="png"` for
-        legacy lossless PNG capture.
+    Deterministically renders animated Strict Chart Grammar frames as raw RGBA bytes.
+    Uses Zero-Browser `rust_render_core` (`chart-raw`) by default, preserving Playwright
+    fallback when `backend="playwright"` or explicit legacy `use_browser_pool=False, capture_mode="png"`.
     """
+    mode = str((spec or {}).get("mode") or (spec or {}).get("type") or "bar_chart").strip().lower()
+    selected = (os.environ.get("STUDIO_CHART_BACKEND") or backend or "auto").strip().lower()
+    legacy_png_bench = (not use_browser_pool) and (capture_mode or "auto").strip().lower() == "png"
+    if selected in ("auto", "rust") and not legacy_png_bench and mode in RUST_NATIVE_CHART_MODES:
+        rust_ok, _ = is_rust_render_ready(auto_build=False)
+        if rust_ok or selected == "rust":
+            yield from iter_rust_chart_rgba(
+                spec,
+                duration_sec,
+                fps=fps,
+                canvas_size=canvas_size,
+            )
+            return
     cw, ch = canvas_size
     n_frames = max(2, int(math.ceil(duration_sec * fps)) + 2)
     anim_dur = min(max(0.8, float(spec.get("anim_duration_sec", 1.85))), max(0.8, duration_sec - 0.35))
@@ -913,8 +930,24 @@ def render_web_chart_mp4_fast(
     duration_sec: float,
     fps: int = 30,
     canvas_size: tuple[int, int] = (1920, 1080),
+    *,
+    backend: str = "auto",
 ) -> Path:
-    """Stream animated chart directly from pooled Chromium into hardware-accelerated FFmpeg MP4."""
+    """Stream animated chart directly into FFmpeg MP4 (Zero-Browser Rust fast-path by default)."""
+    mode = str((spec or {}).get("mode") or (spec or {}).get("type") or "bar_chart").strip().lower()
+    selected = (os.environ.get("STUDIO_CHART_BACKEND") or backend or "auto").strip().lower()
+    if selected in ("auto", "rust") and mode in RUST_NATIVE_CHART_MODES:
+        rust_ok, _ = is_rust_render_ready(auto_build=False)
+        if rust_ok or selected == "rust":
+            render_rust_chart_media(
+                spec,
+                out_mp4,
+                duration_sec=duration_sec,
+                fps=fps,
+                canvas_size=canvas_size,
+            )
+            return out_mp4
+
     from hw_accel import video_encode_args
 
     cw, ch = canvas_size
@@ -974,7 +1007,21 @@ def render_web_chart_preview_png(
     canvas_size: tuple[int, int] = (1920, 1080),
     *,
     use_browser_pool: bool = True,
+    backend: str = "auto",
 ) -> Path:
+    mode = str((spec or {}).get("mode") or (spec or {}).get("type") or "bar_chart").strip().lower()
+    selected = (os.environ.get("STUDIO_CHART_BACKEND") or backend or "auto").strip().lower()
+    if selected in ("auto", "rust") and mode in RUST_NATIVE_CHART_MODES:
+        rust_ok, _ = is_rust_render_ready(auto_build=False)
+        if rust_ok or selected == "rust":
+            render_rust_chart_still(
+                spec,
+                out_png,
+                progress=progress,
+                canvas_size=canvas_size,
+            )
+            return out_png
+
     cw, ch = canvas_size
     omit_bg = str(spec.get("theme") or "dark_editorial").strip().lower() == "transparent_overlay"
     html = _build_chart_html(spec, canvas_size)

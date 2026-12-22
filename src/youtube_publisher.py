@@ -96,6 +96,7 @@ from youtube_metadata import (  # noqa: E402
     extract_youtube_tags,
     format_timestamp_mmss,
     format_youtube_tags_csv,
+    resolve_youtube_category_spec,
 )
 
 CONFIG_CHANNELS_DIR = ROOT_DIR / "config" / "channels"
@@ -113,10 +114,12 @@ UPLOAD_SCOPES = (
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 YT_CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
+YT_PLAYLIST_ITEMS_URL = "https://www.googleapis.com/youtube/v3/playlistItems"
 YT_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 YT_UPLOAD_VIDEOS_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
 YT_UPLOAD_THUMBNAILS_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 YT_UPLOAD_CAPTIONS_URL = "https://www.googleapis.com/upload/youtube/v3/captions"
+YT_UPLOAD_WATERMARKS_URL = "https://www.googleapis.com/upload/youtube/v3/watermarks/set"
 
 CHUNK_SIZE_BYTES = 8 * 1024 * 1024  # 8 MB
 FINGERPRINT_SAMPLE_BYTES = 2 * 1024 * 1024  # 2 MB x 3 slices (head/mid/tail)
@@ -170,6 +173,10 @@ class DuplicateUploadError(RuntimeError):
 
 class WrongChannelError(RuntimeError):
     """Raised when channel ownership or YouTube UC... identity does not match the video's channel."""
+
+
+class ChannelFeatureVerificationRequiredError(RuntimeError):
+    """Raised when a channel lacks YouTube Intermediate features (phone verification) for >15-min uploads."""
 
 
 def configure_stdio() -> None:
@@ -992,8 +999,13 @@ def build_publish_payload(
     archetype = str(
         ((channel_cfg.get("compliance_policy") or {}).get("production_archetype")) or "editorial_commentary"
     ).strip()
-    default_cat = ARCHETYPE_DEFAULT_CATEGORY_ID.get(archetype, "27")
-    category_id = str(rec.get("category_id") or plan.get("youtube_category_id") or default_cat).strip()
+    cat_spec = resolve_youtube_category_spec(plan, dna=channel_cfg)
+    default_cat = str(cat_spec.get("id") or ARCHETYPE_DEFAULT_CATEGORY_ID.get(archetype, "27")).strip()
+    rec_cat = str(rec.get("category_id") or "").strip()
+    # If channel config explicitly declares entertainment (24), override stale fallback '27'
+    if default_cat == "24" and rec_cat == "27" and not plan.get("youtube_category_id"):
+        rec_cat = "24"
+    category_id = str(rec_cat or plan.get("youtube_category_id") or default_cat).strip()
 
     ck_pol = ((channel_cfg.get("pipeline_profile") or {}).get("companion_kit") or {})
     is_sleep = str(ck_pol.get("companion_short_policy") or "") == "optional_sleep_safe" or channel_id in ("kosmos_nauka_pl", "kosmos_wissen_de")
@@ -1010,8 +1022,12 @@ def build_publish_payload(
 
     raw_cp = plan.get("companion_posts") if isinstance(plan.get("companion_posts"), dict) else {}
     if not raw_cp and stream_type == "short":
-        long_plan_p = episode_dir / "long" / "script_plan.json"
-        if long_plan_p.is_file():
+        long_plan_p = (
+            (episode_dir / "long" / "script_plan.json")
+            if (episode_dir / "long" / "script_plan.json").is_file()
+            else (episode_dir / "script_plan.json")
+        )
+        if long_plan_p.is_file() and long_plan_p.resolve() != plan_path:
             try:
                 lplan = json.loads(long_plan_p.read_text(encoding="utf-8"))
                 if isinstance(lplan.get("companion_posts"), dict):
@@ -1310,6 +1326,24 @@ def scan_all_episodes(
                         db_con=con,
                     )
                     episodes.append(payload)
+            for sub_st in sorted(
+                p for p in ep_dir.iterdir() if p.is_dir() and p.name.lower().startswith(("short_", "long_"))
+            ):
+                sub_plan = sub_st / "script_plan.json"
+                if sub_plan.is_file():
+                    tmp_plan = json.loads(sub_plan.read_text(encoding="utf-8"))
+                    real_cid = str(tmp_plan.get("channel_id") or cid).strip()
+                    st_sub = "short" if sub_st.name.lower().startswith("short_") else "long"
+                    ep_slug_sub = f"{ep_dir.name}__{sub_st.name}"
+                    ep_key = make_episode_key(real_cid, ep_slug_sub, st_sub)
+                    payload = build_publish_payload(
+                        sub_plan,
+                        channel_cfg=configs.get(real_cid, cfg),
+                        pub_record=stored_map.get(ep_key),
+                        channel_binding=bindings_map.get(real_cid, binding),
+                        db_con=con,
+                    )
+                    episodes.append(payload)
 
     # Always compute safety guards across the ENTIRE multi-channel inventory BEFORE filtering!
     _attach_cross_episode_safety_guards(episodes)
@@ -1319,7 +1353,9 @@ def scan_all_episodes(
     }
     for e in episodes:
         if e["stream_type"] == "short":
-            parent = by_ep_long.get((e["channel_id"], e["episode_slug"]))
+            parent = by_ep_long.get((e["channel_id"], e["episode_slug"])) or by_ep_long.get(
+                (e["channel_id"], e["episode_slug"].split("__")[0])
+            )
             e["related_long_video"] = {
                 "title": parent["selected_title"] if parent else "",
                 "youtube_url": parent["publication"]["youtube_url"] if parent else "",
@@ -1475,7 +1511,7 @@ def get_oauth_channel_status(channel_id: str) -> dict[str, Any]:
 def _fetch_authenticated_yt_channel(http: httpx.Client, access_token: str) -> dict[str, str]:
     resp = http.get(
         YT_CHANNELS_URL,
-        params={"part": "snippet", "mine": "true"},
+        params={"part": "snippet,status", "mine": "true"},
         headers={"Authorization": f"Bearer {access_token}"},
     )
     if resp.status_code != 200:
@@ -1484,10 +1520,210 @@ def _fetch_authenticated_yt_channel(http: httpx.Client, access_token: str) -> di
     if not items:
         raise WrongChannelError("Tài khoản Google này chưa tạo kênh YouTube nào (`items` trống)!")
     snip = items[0].get("snippet") or {}
+    st = items[0].get("status") or {}
     return {
         "yt_channel_id": str(items[0].get("id") or "").strip(),
         "yt_channel_title": str(snip.get("title") or "").strip(),
         "yt_custom_url": normalize_yt_handle(str(snip.get("customUrl") or "")),
+        "long_uploads_status": str(st.get("longUploadsStatus") or "").strip().lower(),
+    }
+
+
+def assert_channel_long_upload_capable(live_yt_info: dict[str, str], duration_sec: float) -> None:
+    """Block uploading >15-minute MP4s when YouTube Intermediate features (phone verification) are not yet enabled."""
+    dur = float(duration_sec or 0.0)
+    long_st = str(live_yt_info.get("long_uploads_status") or "").strip().lower()
+    if dur > 900.0 and long_st in ("eligible", "disallowed"):
+        uc = live_yt_info.get("yt_channel_id") or ""
+        title = live_yt_info.get("yt_channel_title") or uc
+        raise ChannelFeatureVerificationRequiredError(
+            f"⛔ CHẶN UPLOAD VIDEO > 15 PHÚT ({dur / 60.0:.1f}p): Kênh `{title}` ({uc}) đang ở trạng thái "
+            f"`longUploadsStatus='{long_st}'` (chưa xác minh số điện thoại / Intermediate features trên YouTube Studio). "
+            f"YouTube sẽ tự động xóa video > 15 phút và chặn gắn Thumbnail tùy chỉnh (HTTP 403). "
+            f"Hãy mở https://studio.youtube.com/channel/{uc} -> Settings -> Channel -> Feature eligibility -> "
+            f"Intermediate features (Verify phone number) 1 lần rồi chạy lại."
+        )
+
+
+def _language_matches(actual: str, expected: str) -> bool:
+    exp = (expected or "").strip().lower().replace("_", "-")
+    act = (actual or "").strip().lower().replace("_", "-")
+    if not exp:
+        return True
+    if not act:
+        return False
+    return act == exp or act.split("-")[0] == exp.split("-")[0]
+
+
+def _parse_iso_utc_ts(raw: str) -> float | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt.timezone.utc)
+        return parsed.timestamp()
+    except ValueError:
+        return None
+
+
+def check_live_channel_duplicates(
+    http: httpx.Client,
+    access_token: str,
+    *,
+    target_title: str,
+    target_publish_at: str = "",
+    max_recent: int = 15,
+) -> list[dict[str, str]]:
+    """
+    Live YouTube API pre-upload guard: detects duplicate title or colliding scheduled
+    publishAt slot already sitting on the authenticated channel (e.g., from a previous
+    partial failure or manual Studio upload not recorded in local publish_hub.db).
+    """
+    headers = {"Authorization": f"Bearer {access_token}"}
+    ch_resp = http.get(
+        YT_CHANNELS_URL,
+        params={"part": "contentDetails", "mine": "true"},
+        headers=headers,
+    )
+    if ch_resp.status_code != 200:
+        return []
+    ch_items = ch_resp.json().get("items") or []
+    if not ch_items:
+        return []
+    uploads_pl = (
+        (ch_items[0].get("contentDetails") or {})
+        .get("relatedPlaylists", {})
+        .get("uploads", "")
+    )
+    if not uploads_pl:
+        return []
+
+    pl_resp = http.get(
+        YT_PLAYLIST_ITEMS_URL,
+        params={"part": "contentDetails", "playlistId": uploads_pl, "maxResults": max(1, min(50, max_recent))},
+        headers=headers,
+    )
+    if pl_resp.status_code != 200:
+        return []
+    vid_ids = [
+        str((it.get("contentDetails") or {}).get("videoId") or "").strip()
+        for it in (pl_resp.json().get("items") or [])
+    ]
+    vid_ids = [v for v in vid_ids if v]
+    if not vid_ids:
+        return []
+
+    v_resp = http.get(
+        YT_VIDEOS_URL,
+        params={"part": "snippet,status", "id": ",".join(vid_ids)},
+        headers=headers,
+    )
+    if v_resp.status_code != 200:
+        return []
+
+    norm_target_title = (target_title or "").strip().casefold()
+    target_ts = _parse_iso_utc_ts(target_publish_at)
+    conflicts: list[dict[str, str]] = []
+    for item in v_resp.json().get("items") or []:
+        vid = str(item.get("id") or "").strip()
+        snip = item.get("snippet") or {}
+        st = item.get("status") or {}
+        if str(st.get("uploadStatus") or "").lower() == "deleted":
+            continue
+        live_title = str(snip.get("title") or "").strip()
+        live_pub_at = str(st.get("publishAt") or "").strip()
+
+        if norm_target_title and live_title.casefold() == norm_target_title:
+            conflicts.append(
+                {
+                    "reason": "duplicate_title",
+                    "video_id": vid,
+                    "title": live_title,
+                    "privacy": str(st.get("privacyStatus") or ""),
+                    "publish_at": live_pub_at,
+                }
+            )
+            continue
+
+        if target_ts is not None and live_pub_at:
+            live_ts = _parse_iso_utc_ts(live_pub_at)
+            if live_ts is not None and abs(live_ts - target_ts) <= 300.0:
+                conflicts.append(
+                    {
+                        "reason": "duplicate_publish_slot",
+                        "video_id": vid,
+                        "title": live_title,
+                        "privacy": str(st.get("privacyStatus") or ""),
+                        "publish_at": live_pub_at,
+                    }
+                )
+    return conflicts
+
+
+def verify_and_fix_live_video_language(
+    http: httpx.Client,
+    access_token: str,
+    video_id: str,
+    expected_lang: str,
+) -> dict[str, Any]:
+    """
+    Post-upload guard: verify live `defaultLanguage` and `defaultAudioLanguage` on YouTube
+    and immediately patch them if YouTube/Studio defaulted to `en-US` or another locale.
+    """
+    exp = (expected_lang or "").strip()
+    if not video_id or not exp:
+        return {"checked": False, "fixed": False}
+    headers = {"Authorization": f"Bearer {access_token}"}
+    resp = http.get(
+        YT_VIDEOS_URL,
+        params={"part": "snippet", "id": video_id},
+        headers=headers,
+    )
+    if resp.status_code != 200:
+        return {"checked": False, "fixed": False, "warning": f"HTTP {resp.status_code} khi kiểm tra ngôn ngữ live."}
+    items = resp.json().get("items") or []
+    if not items:
+        return {"checked": False, "fixed": False, "warning": f"Không tìm thấy video `{video_id}` khi kiểm tra ngôn ngữ."}
+
+    snip = items[0].get("snippet") or {}
+    cur_lang = str(snip.get("defaultLanguage") or "")
+    cur_audio = str(snip.get("defaultAudioLanguage") or "")
+    if _language_matches(cur_lang, exp) and _language_matches(cur_audio, exp):
+        return {
+            "checked": True,
+            "fixed": False,
+            "defaultLanguage": cur_lang,
+            "defaultAudioLanguage": cur_audio,
+        }
+
+    keep_keys = ("title", "description", "tags", "categoryId", "defaultLanguage", "defaultAudioLanguage")
+    patched_snip = {k: snip[k] for k in keep_keys if k in snip}
+    patched_snip["defaultLanguage"] = exp
+    patched_snip["defaultAudioLanguage"] = exp
+    put_resp = http.put(
+        YT_VIDEOS_URL,
+        params={"part": "snippet"},
+        headers=headers,
+        json={"id": video_id, "snippet": patched_snip},
+    )
+    if put_resp.status_code == 200:
+        out_snip = put_resp.json().get("snippet") or {}
+        return {
+            "checked": True,
+            "fixed": True,
+            "previous_defaultLanguage": cur_lang,
+            "previous_defaultAudioLanguage": cur_audio,
+            "defaultLanguage": str(out_snip.get("defaultLanguage") or exp),
+            "defaultAudioLanguage": str(out_snip.get("defaultAudioLanguage") or exp),
+        }
+    return {
+        "checked": True,
+        "fixed": False,
+        "defaultLanguage": cur_lang,
+        "defaultAudioLanguage": cur_audio,
+        "warning": f"Không thể tự vá ngôn ngữ `{cur_audio or '-'}` -> `{exp}` (HTTP {put_resp.status_code}).",
     }
 
 
@@ -1637,10 +1873,29 @@ def run_upload_oauth_login(
     class _OAuthCallbackHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
+            if parsed.path != "/callback":
+                self.send_response(204)
+                self.end_headers()
+                return
             qs = parse_qs(parsed.query)
-            for k in ("error", "code", "state"):
-                if k in qs:
-                    captured[k] = qs[k][0]
+            req_state = (qs.get("state") or [""])[0]
+            if "error" in qs:
+                captured["error"] = qs["error"][0]
+                if req_state:
+                    captured["state"] = req_state
+            elif "code" in qs and req_state == state_expected:
+                captured["code"] = qs["code"][0]
+                captured["state"] = req_state
+            else:
+                # Ignore stale/reloaded /callback tabs from previous runs
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(
+                    "<html><body style='background:#0D1117;color:#F0F6FC;font-family:sans-serif;padding:2.5rem'>"
+                    "<h2>Tab OAuth cũ đã hết hạn — vui lòng tiếp tục ở tab mới vừa mở.</h2></body></html>".encode("utf-8")
+                )
+                return
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -1675,13 +1930,20 @@ def run_upload_oauth_login(
     auth_url = f"{GOOGLE_AUTH_URL}?{urlencode(auth_params)}"
 
     server = ThreadingHTTPServer(("127.0.0.1", port), _OAuthCallbackHandler)
-    server.timeout = 180
     launched = open_url_in_bound_browser(auth_url, channel_id)
     console.print(
         f"[bold cyan]Mở trình duyệt `{launched['browser']}` ({launched['label'] or 'default'}) cấp quyền Upload cho kênh '{channel_id}':[/bold cyan]\n{auth_url}"
     )
-    server.handle_request()
-    server.server_close()
+    deadline = time.monotonic() + 180.0
+    try:
+        while "code" not in captured and "error" not in captured:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            server.timeout = min(2.0, remaining)
+            server.handle_request()
+    finally:
+        server.server_close()
 
     if "error" in captured:
         raise RuntimeError(f"OAuth bị từ chối: {captured['error']}")
@@ -2015,6 +2277,205 @@ def _upload_srt_caption(
     return resp.json()
 
 
+def set_channel_branding_watermark(
+    channel_id: str,
+    watermark_png: Path | None = None,
+    *,
+    offset_ms: int = 0,
+) -> dict[str, Any]:
+    """
+    Upload the channel's standout 150x150 circular logo PNG (`assets/<channel_id>/watermark_150x150.png`)
+    to YouTube Data API v3 `watermarks.set`, activating the clickable floating corner Subscribe button
+    across all videos on the live YouTube channel.
+    """
+    from subscribe_badge import render_youtube_watermark_150_png, resolve_subscribe_badge_config
+
+    cfgs = load_all_channel_configs()
+    dna = cfgs.get(channel_id) or {}
+    bcfg = resolve_subscribe_badge_config({}, dna, video_format="long_16x9", channel_id=channel_id)
+
+    if watermark_png is None:
+        wm_rel = str(((dna.get("visual_and_editing_rules") or {}).get("subscribe_corner_badge") or {}).get("watermark_path") or "")
+        watermark_png = (ROOT_DIR / wm_rel) if wm_rel else (ROOT_DIR / "assets" / channel_id / "watermark_150x150.png")
+
+    if not watermark_png.is_file():
+        render_youtube_watermark_150_png(watermark_png, channel_id, accent_color=str(bcfg.get("accent_color") or "#F59E0B"))
+
+    access_token, _ = get_valid_upload_token(channel_id)
+    with httpx.Client(timeout=60.0) as http:
+        live_yt = _fetch_authenticated_yt_channel(http, access_token)
+        con = get_publish_db()
+        try:
+            verify_oauth_matches_channel_binding(con, channel_id, live_yt)
+        finally:
+            con.close()
+
+        live_uc = live_yt["yt_channel_id"]
+        boundary = f"svp_wm_{uuid.uuid4().hex}"
+        meta_json = json.dumps(
+            {
+                "timing": {"type": "offsetFromStart", "offsetMs": max(0, int(offset_ms))},
+                "position": {"type": "corner", "cornerPosition": "bottomRight"},
+                "targetChannelId": live_uc,
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        png_bytes = watermark_png.read_bytes()
+        body = (
+            f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode("utf-8")
+            + meta_json
+            + f"\r\n--{boundary}\r\nContent-Type: image/png\r\n\r\n".encode("utf-8")
+            + png_bytes
+            + f"\r\n--{boundary}--\r\n".encode("utf-8")
+        )
+        resp = http.post(
+            YT_UPLOAD_WATERMARKS_URL,
+            params={"channelId": live_uc, "uploadType": "multipart"},
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": f"multipart/related; boundary={boundary}",
+                "Content-Length": str(len(body)),
+            },
+            content=body,
+        )
+        if resp.status_code not in (200, 201, 204):
+            raise RuntimeError(f"Cập nhật YouTube Branding Watermark thất bại (HTTP {resp.status_code}): {resp.text[:350]}")
+
+    return {
+        "ok": True,
+        "channel_id": channel_id,
+        "yt_channel_id": live_yt["yt_channel_id"],
+        "yt_channel_title": live_yt["yt_channel_title"],
+        "watermark_path": str(watermark_png.resolve()),
+        "status_code": resp.status_code,
+    }
+
+
+def retry_missing_custom_thumbnails(
+    channel_id: str,
+    *,
+    video_id_override: str = "",
+    thumb_path_override: Path | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Retry setting custom thumbnails via YouTube Data API v3 for uploaded/scheduled videos missing them."""
+    access_token, _ = get_valid_upload_token(channel_id)
+    con = get_publish_db(db_path)
+    try:
+        all_eps = scan_all_episodes(con, channel_filter=channel_id, only_with_mp4=False)
+    finally:
+        con.close()
+
+    attempts: list[dict[str, Any]] = []
+    with httpx.Client(timeout=60.0) as http:
+        live_yt = _fetch_authenticated_yt_channel(http, access_token)
+        con = get_publish_db(db_path)
+        try:
+            verify_oauth_matches_channel_binding(con, channel_id, live_yt)
+        finally:
+            con.close()
+
+        if video_id_override and thumb_path_override:
+            if not thumb_path_override.is_file():
+                raise FileNotFoundError(f"Không tìm thấy file thumbnail: {thumb_path_override}")
+            try:
+                _upload_custom_thumbnail(http, access_token, video_id_override, thumb_path_override)
+                attempts.append({"video_id": video_id_override, "thumb": str(thumb_path_override), "ok": True})
+            except Exception as exc:
+                attempts.append({"video_id": video_id_override, "thumb": str(thumb_path_override), "ok": False, "error": str(exc)})
+            return {"ok": all(a["ok"] for a in attempts), "channel_id": channel_id, "attempts": attempts}
+
+        for ep in all_eps:
+            pub = ep.get("publication") or {}
+            vid = str(pub.get("youtube_video_id") or "").strip()
+            chk = pub.get("checklist") if isinstance(pub.get("checklist"), dict) else {}
+            tpath_str = str(ep.get("selected_thumb_path") or "").strip()
+            if not vid or not tpath_str or chk.get("thumbnail_uploaded"):
+                continue
+            tpath = Path(tpath_str)
+            if not tpath.is_file():
+                continue
+            try:
+                _upload_custom_thumbnail(http, access_token, vid, tpath)
+                con = get_publish_db(db_path)
+                try:
+                    upsert_publication_record(
+                        con,
+                        episode_key=ep["episode_key"],
+                        channel_id=channel_id,
+                        episode_slug=ep["episode_slug"],
+                        stream_type=ep["stream_type"],
+                        updates={"checklist": {"thumbnail_uploaded": True}, "last_error": ""},
+                    )
+                finally:
+                    con.close()
+                attempts.append({"episode_key": ep["episode_key"], "video_id": vid, "thumb": tpath.name, "ok": True})
+            except Exception as exc:
+                attempts.append({"episode_key": ep["episode_key"], "video_id": vid, "thumb": tpath.name, "ok": False, "error": str(exc)})
+
+    return {
+        "ok": all(a["ok"] for a in attempts),
+        "channel_id": channel_id,
+        "yt_channel_id": live_yt["yt_channel_id"],
+        "long_uploads_status": live_yt.get("long_uploads_status", ""),
+        "attempted_count": len(attempts),
+        "attempts": attempts,
+    }
+
+
+def cmd_retry_thumbnails(args: argparse.Namespace) -> int:
+    t_override = Path(args.thumb).resolve() if getattr(args, "thumb", "") else None
+    res = retry_missing_custom_thumbnails(
+        args.channel,
+        video_id_override=str(getattr(args, "video_id", "") or "").strip(),
+        thumb_path_override=t_override,
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        console.print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0 if res.get("ok") else 1
+
+
+def cmd_set_watermark(args: argparse.Namespace) -> int:
+    targets: list[str] = []
+    if getattr(args, "all_oauth", False):
+        if UPLOAD_TOKENS_DIR.is_dir():
+            for tp in sorted(UPLOAD_TOKENS_DIR.glob("*.json")):
+                cid = tp.stem
+                if cid not in {"kosmos_nauka_pl", "kosmos_wissen_de"}:
+                    targets.append(cid)
+    elif args.channel:
+        targets.append(args.channel.strip())
+    else:
+        console.print("[red]Hãy truyền `--channel <id>` hoặc `--all-oauth`.[/red]")
+        return 2
+
+    results: list[dict[str, Any]] = []
+    rc = 0
+    for cid in targets:
+        try:
+            res = set_channel_branding_watermark(
+                cid,
+                watermark_png=Path(args.png).resolve() if getattr(args, "png", "") else None,
+            )
+            results.append(res)
+            if not getattr(args, "json", False):
+                console.print(
+                    f"[green]✔ Đã cài Logo Đăng Ký Nổi (YouTube Branding Watermark) cho `{cid}` "
+                    f"→ {res['yt_channel_title']} ({res['yt_channel_id']}) [{Path(res['watermark_path']).name}][/green]"
+                )
+        except Exception as exc:
+            rc = 1
+            results.append({"ok": False, "channel_id": cid, "error": str(exc)})
+            if not getattr(args, "json", False):
+                console.print(f"[yellow]⚠ `{cid}`: {exc}[/yellow]")
+
+    if getattr(args, "json", False):
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+    return rc
+
+
 def find_episode_payload(con: sqlite3.Connection, plan_path: Path) -> dict[str, Any]:
     """Payload for one plan, with cross-episode safety guards computed against the whole inventory."""
     resolved_plan = str(plan_path.resolve())
@@ -2301,6 +2762,33 @@ def execute_youtube_upload(
             con = get_publish_db(db_path)
             try:
                 verify_oauth_matches_channel_binding(con, cid, live_yt)
+                try:
+                    assert_channel_long_upload_capable(live_yt, float(payload.get("duration_sec") or 0.0))
+                except ChannelFeatureVerificationRequiredError as feat_exc:
+                    log_audit_event(
+                        con,
+                        "blocked_unverified_long_uploads",
+                        str(feat_exc)[:400],
+                        channel_id=cid,
+                        episode_key=ep_key,
+                    )
+                    raise
+                if not allow_reupload:
+                    live_dups = check_live_channel_duplicates(
+                        http,
+                        access_token,
+                        target_title=str(video_resource["snippet"].get("title") or ""),
+                        target_publish_at=str(video_resource["status"].get("publishAt") or ""),
+                    )
+                    if live_dups:
+                        first = live_dups[0]
+                        msg = (
+                            f"⛔ CHẶN ĐĂNG TRÙNG TRỰC TIẾP TRÊN YOUTUBE ({first['reason']}): "
+                            f"Video `{first['video_id']}` (https://youtu.be/{first['video_id']}) đã tồn tại trên kênh "
+                            f"với tiêu đề/khung giờ trùng (`{first['title'][:60]}` | publishAt={first['publish_at'] or '-'})."
+                        )
+                        log_audit_event(con, "blocked_live_duplicate", msg, channel_id=cid, episode_key=ep_key)
+                        raise DuplicateUploadError(msg)
                 upsert_publication_record(
                     con,
                     episode_key=ep_key,
@@ -2327,6 +2815,33 @@ def execute_youtube_upload(
             video_id = str(yt_video.get("id") or "").strip()
             if not video_id:
                 raise RuntimeError(f"YouTube API không trả về video id: {yt_video}")
+
+            # Immediately persist youtube_video_id so a failure during thumbnail/caption upload
+            # never leaves the episode looking un-uploaded and triggering a duplicate re-upload.
+            con = get_publish_db(db_path)
+            try:
+                early_status = {
+                    "scheduled": "scheduled",
+                    "public": "published",
+                    "unlisted": "uploaded_unlisted",
+                    "private": "uploaded_private",
+                }.get((privacy_mode or "private").strip().lower(), "uploaded_private")
+                upsert_publication_record(
+                    con,
+                    episode_key=ep_key,
+                    channel_id=cid,
+                    episode_slug=ep_slug,
+                    stream_type=st,
+                    updates={
+                        "publish_status": early_status,
+                        "youtube_video_id": video_id,
+                        "youtube_url": f"https://www.youtube.com/shorts/{video_id}" if st == "short" else f"https://youtu.be/{video_id}",
+                        "studio_url": f"https://studio.youtube.com/video/{video_id}/edit",
+                        "uploaded_yt_channel_id": live_yt["yt_channel_id"],
+                    },
+                )
+            finally:
+                con.close()
 
             thumb_result: dict[str, Any] = {"uploaded": False}
             chosen_thumb_path = ctx["chosen_thumb_path"]
@@ -2373,6 +2888,14 @@ def execute_youtube_upload(
                 except Exception as c_exc:
                     caption_result = {"uploaded": False, "warning": str(c_exc)}
 
+            lang_check: dict[str, Any] = {"checked": False, "fixed": False}
+            try:
+                lang_check = verify_and_fix_live_video_language(
+                    http, access_token, video_id, payload["language"]
+                )
+            except Exception as l_exc:
+                lang_check = {"checked": False, "fixed": False, "warning": str(l_exc)}
+
         fin = finalize_uploaded_episode_record(
             context=ctx,
             video_id=video_id,
@@ -2382,7 +2905,15 @@ def execute_youtube_upload(
             scheduled_publish_at=video_resource["status"].get("publishAt", ""),
             thumb_uploaded=bool(thumb_result.get("uploaded")),
             srt_uploaded=bool(caption_result.get("uploaded")),
-            warnings=[str(w) for w in (thumb_result.get("warning", ""), caption_result.get("warning", "")) if w],
+            warnings=[
+                str(w)
+                for w in (
+                    thumb_result.get("warning", ""),
+                    caption_result.get("warning", ""),
+                    lang_check.get("warning", ""),
+                )
+                if w
+            ],
             upload_method="youtube_api",
             db_path=db_path,
         )
@@ -2400,9 +2931,10 @@ def execute_youtube_upload(
             "upload_method": "youtube_api",
             "thumbnail": thumb_result,
             "captions": caption_result,
+            "language_verification": lang_check,
             "record": fin["record"],
         }
-    except (DuplicateUploadError, WrongChannelError):
+    except (DuplicateUploadError, WrongChannelError, ChannelFeatureVerificationRequiredError):
         raise
     except Exception as exc:
         con = get_publish_db(db_path)
@@ -2492,8 +3024,8 @@ def _golden_vn_hour_minute(channel_cfg: dict[str, Any], stream_type: str = "long
     is_sleep = str(ck.get("companion_short_policy") or "") == "optional_sleep_safe"
     is_short = stream_type == "short"
 
-    if mkt == "ja":
-        return (16, 30) if is_short else (17, 30)  # 18:30 / 19:30 JST
+    if mkt in ("ja", "ko"):
+        return (16, 30) if is_short else (17, 30)  # 18:30 / 19:30 JST & KST (UTC+9)
     if mkt in ("pl", "de"):
         if is_sleep and not is_short:
             return (3, 30)  # 21:30 CET (sleep window)
@@ -4410,6 +4942,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_rp.add_argument("--set-global", choices=["on", "off"], default=None)
     p_rp.add_argument("--json", action="store_true")
 
+    p_wm = sub.add_parser(
+        "set-watermark",
+        help="Push standout channel logo watermark (150x150 PNG) to YouTube Branding Watermark API",
+    )
+    p_wm.add_argument("--channel", default="", help="Target channel_id")
+    p_wm.add_argument("--all-oauth", action="store_true", help="Update all OAuth-connected non-sleep channels")
+    p_wm.add_argument("--png", default="", help="Optional custom 150x150 PNG path")
+    p_wm.add_argument("--json", action="store_true")
+
+    p_rt = sub.add_parser(
+        "retry-thumbnails",
+        help="Retry uploading custom thumbnails via API for live/scheduled videos missing custom thumbnails",
+    )
+    p_rt.add_argument("--channel", required=True, help="Target channel_id")
+    p_rt.add_argument("--video-id", default="", help="Optional specific YouTube video ID")
+    p_rt.add_argument("--thumb", default="", help="Optional explicit thumbnail image path (when --video-id is used)")
+    p_rt.add_argument("--json", action="store_true")
+
     p_sv = sub.add_parser("serve", help="Launch Multi-Channel Safety Control Center & Chrome Extension Bridge")
     p_sv.add_argument("--host", default="127.0.0.1")
     p_sv.add_argument("--port", type=int, default=8787)
@@ -4438,6 +4988,8 @@ def main() -> int:
         "approve": cmd_approve,
         "reject": cmd_reject,
         "review-policy": cmd_review_policy,
+        "set-watermark": cmd_set_watermark,
+        "retry-thumbnails": cmd_retry_thumbnails,
         "serve": cmd_serve,
     }
     return dispatch[args.cmd](args)

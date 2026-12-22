@@ -56,6 +56,48 @@ def sanitize_yt_query(q: str) -> str:
     return re.sub(r"[#]+", " ", q).strip()
 
 
+_YT_BOT_BLOCKED = False
+_YT_BOT_BLOCK_MARKERS = (
+    "sign in to confirm",
+    "not a bot",
+    "http error 429",
+    "too many requests",
+)
+
+
+def is_youtube_bot_blocked() -> bool:
+    if os.environ.get("SVP_NO_YOUTUBE", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    return _YT_BOT_BLOCKED
+
+
+def reset_youtube_bot_circuit() -> None:
+    global _YT_BOT_BLOCKED
+    _YT_BOT_BLOCKED = False
+
+
+class _YtdlpCircuitLogger:
+    def debug(self, msg: str) -> None:
+        pass
+
+    def warning(self, msg: str) -> None:
+        self._check(msg)
+
+    def error(self, msg: str) -> None:
+        self._check(msg)
+
+    @staticmethod
+    def _check(msg: str) -> None:
+        global _YT_BOT_BLOCKED
+        low = (msg or "").lower()
+        if not _YT_BOT_BLOCKED and any(m in low for m in _YT_BOT_BLOCK_MARKERS):
+            _YT_BOT_BLOCKED = True
+            console.print(
+                "[yellow]⚡ [Circuit-Breaker] YouTube bật xác minh chống bot — tự động ngắt yt-dlp "
+                "và chuyển sang nguồn Direct-HTTP mở (Wikimedia / Archive.org / NASA / Pexels / Pixabay).[/yellow]"
+            )
+
+
 _STOPWORDS_RELEVANCE = {
     "the", "and", "for", "with", "from", "of", "in", "on", "to", "a", "an", "is", "are",
     "by", "at", "as", "or", "vs", "how", "why", "what", "when", "where", "this", "that",
@@ -216,13 +258,17 @@ def fetch_niche_news_signals(query: str, lang: str = "en-US", geo: str = "US", l
 
 
 def fast_youtube_flat_probe(query: str, limit: int = 12, min_dur: int = 10, max_dur: int = 180) -> list[dict[str, Any]]:
+    if is_youtube_bot_blocked():
+        return []
     clean_q = sanitize_yt_query(query)
     ydl_opts = {
+        "js_runtimes": {"node": {}, "deno": {}},
         "quiet": True,
         "no_warnings": True,
         "extract_flat": "in_playlist",
         "ignoreerrors": True,
         "noplaylist": True,
+        "logger": _YtdlpCircuitLogger(),
     }
     results: list[dict[str, Any]] = []
     try:
@@ -276,6 +322,8 @@ def _parse_compact_views(raw: str) -> int:
 
 def fast_youtube_shorts_probe(query: str, limit: int = 12) -> list[dict[str, Any]]:
     """Discover native YouTube Shorts (/shorts/<id>) via ytInitialData on YouTube search results."""
+    if is_youtube_bot_blocked():
+        return []
     clean_q = sanitize_yt_query(query)
     if not clean_q:
         return []
@@ -481,18 +529,26 @@ def run_forecast(custom_topic: str = "", out_path: Path | None = None) -> dict[s
 
 
 def enrich_video_metadata(video_urls: list[str]) -> list[dict[str, Any]]:
+    if is_youtube_bot_blocked() or not video_urls:
+        return []
     ydl_opts = {
+        "js_runtimes": {"node": {}, "deno": {}},
         "quiet": True,
         "no_warnings": True,
         "skip_download": True,
         "ignoreerrors": True,
         "noplaylist": True,
+        "logger": _YtdlpCircuitLogger(),
     }
     today = dt.date.today()
     enriched: list[dict[str, Any]] = []
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         for u in video_urls:
+            if is_youtube_bot_blocked():
+                break
             info = ydl.extract_info(u, download=False)
+            if is_youtube_bot_blocked():
+                break
             if not info:
                 continue
             views = int(info.get("view_count") or 0)
@@ -652,7 +708,7 @@ _PROPER_NOUN_KEEP = (
 
 
 def derive_scene_queries(scene: dict[str, Any]) -> list[str]:
-    explicit = [str(q).strip() for q in (scene.get("search_queries") or []) if str(q).strip()]
+    explicit = [str(q).strip() for q in (scene.get("search_queries") or scene.get("broll_queries") or []) if str(q).strip()]
     if explicit:
         return explicit[:3]
 

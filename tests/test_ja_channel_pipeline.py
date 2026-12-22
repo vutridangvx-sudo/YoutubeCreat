@@ -169,9 +169,14 @@ class TestJaChannelPipeline(unittest.TestCase):
                 "scenes": scenes,
             }
 
+            from unittest.mock import patch
             p = tmp_dir / "script_plan.json"
             p.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
-            rep = audit_script_plan(p)
+            with patch(
+                "channel_manager.audit_plan_topic_duplication",
+                return_value={"status": "OK", "reasons": [], "warnings": [], "duplicate_matches": []},
+            ):
+                rep = audit_script_plan(p)
 
             by_rule = {c["rule"]: c for c in rep["checks"]}
             self.assertTrue(by_rule["Human Storytelling Cadence & Anti-AI-Slop Gate"]["passed"], rep["hard_violations"])
@@ -559,6 +564,53 @@ class TestJaChannelPipeline(unittest.TestCase):
             min_cuts=20,
         )
         self.assertEqual(rep_ok["violations"], [])
+
+    def test_11_restore_ja_word_events_to_display_spaced_and_glued_tokens(self) -> None:
+        from ja_editorial import prepare_ja_tts_text, restore_ja_word_events_to_display
+
+        # Case 1: Hiragana reading glued onto surrounding tokens ("ないせんきゅう" / "ごじゅうごねんな")
+        s1 = "AIもセンサーもない1955年、なぜこの日本の電気釜は「ご飯が炊けた瞬間」を知っていたのか？"
+        notes1 = {"1955年": "せんきゅうひゃくごじゅうごねん", "AI": "エーアイ", "電気釜": "でんきがま"}
+        _, map1, _ = prepare_ja_tts_text(s1, extra_entries=notes1)
+        evs1 = [
+            {"start": 0.0, "end": 0.4, "text": "エーアイ"},
+            {"start": 0.4, "end": 0.9, "text": "もセンサーも"},
+            {"start": 0.9, "end": 1.5, "text": "ないせんきゅう"},
+            {"start": 1.5, "end": 1.8, "text": "ひゃく"},
+            {"start": 1.8, "end": 2.6, "text": "ごじゅうごねんな"},
+            {"start": 2.6, "end": 3.4, "text": "ぜこの日本の"},
+            {"start": 3.4, "end": 4.0, "text": "でんきがま"},
+            {"start": 4.0, "end": 4.2, "text": "は"},
+            {"start": 4.2, "end": 5.3, "text": "ご飯が炊けた瞬間"},
+            {"start": 5.3, "end": 6.4, "text": "を知っていたのか"},
+        ]
+        restored1 = restore_ja_word_events_to_display(s1, map1, evs1)
+        self.assertEqual("".join(x["text"] for x in restored1), s1)
+        self.assertNotIn("せんきゅう", "".join(x["text"] for x in restored1))
+
+        # Case 2: Spaced readings ("とうしば イーアールよん", "やまだ しょうご") + middle dot ("東京・大田区") + adjacent quotes
+        s2 = "東京・大田区の山田正吾氏が挑んだ自動式電気釜、「東芝 ER-4」の記録です。"
+        notes2 = {
+            "山田正吾": "やまだ しょうご",
+            "自動式電気釜": "じどうしきでんきがま",
+            "東芝 ER-4": "とうしば イーアールよん",
+            "ER-4": "イーアールよん",
+        }
+        _, map2, _ = prepare_ja_tts_text(s2, extra_entries=notes2)
+        evs2 = [
+            {"start": 0.0, "end": 0.5, "text": "東京"},
+            {"start": 0.5, "end": 1.1, "text": "大田区の"},
+            {"start": 1.1, "end": 1.5, "text": "やまだ"},
+            {"start": 1.5, "end": 1.9, "text": "しょうご"},
+            {"start": 1.9, "end": 2.5, "text": "氏が挑んだ"},
+            {"start": 2.5, "end": 3.4, "text": "じどうしきでんきがま"},
+            {"start": 3.5, "end": 4.0, "text": "とうしば"},
+            {"start": 4.0, "end": 4.7, "text": "イーアールよん"},
+            {"start": 4.7, "end": 5.5, "text": "の記録です"},
+        ]
+        restored2 = restore_ja_word_events_to_display(s2, map2, evs2)
+        self.assertEqual("".join(x["text"] for x in restored2), s2)
+        self.assertIn("「東芝 ER-4」", [x["text"] for x in restored2])
 
 
 if __name__ == "__main__":

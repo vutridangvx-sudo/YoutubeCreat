@@ -215,7 +215,8 @@ def backfill_existing_runs(conn: sqlite3.Connection, channel_id: str = "") -> in
         else:
             # Support 2-level (`runs/<channel>/<slug>`) and 3-level dual-stream (`runs/<channel>/<slug>/long|short`)
             for nested in sorted(sub.iterdir()):
-                if not nested.is_dir():
+                # `_test_*`, `_incoming_*`, `_cache` are scratch dirs, not productions
+                if not nested.is_dir() or nested.name.startswith("_"):
                     continue
                 if (nested / "script_plan.json").exists() and (nested / "build_result.json").exists():
                     candidate_dirs.append(nested)
@@ -396,7 +397,12 @@ def compute_recommended_pillar(conn: sqlite3.Connection, dna: dict[str, Any]) ->
         }
     deficits.sort(reverse=True)
     recommended = deficits[0][1] if deficits else "viral_discovery"
+    from growth_review import feedback
+    brief = feedback(dna.get("channel_id", ""), dna)
+    if brief.get("pillar") in pillars_cfg:
+        recommended = brief["pillar"]
     return {
+        **({"growth_review": brief} if brief else {}),
         "total_productions": total,
         "total_published": total_published,
         "total_rendered_pending": total_pending,
@@ -547,53 +553,71 @@ def cmd_set_preset(preset_name: str, custom_name: str = "", custom_tag: str = ""
 
 _TOPIC_STOPWORDS = frozenset(
     {
-        "the",
-        "why",
-        "how",
-        "what",
-        "and",
-        "for",
-        "with",
-        "from",
-        "that",
-        "this",
-        "into",
-        "are",
-        "was",
-        "were",
-        "tại",
-        "sao",
-        "của",
-        "vì",
-        "những",
-        "các",
-        "một",
-        "trong",
-        "với",
-        "cho",
-        "này",
-        "khi",
-        "là",
-        "về",
-        "từ",
-        "đến",
-        "trên",
-        "như",
-        "thế",
-        "nào",
-        "đã",
-        "đang",
-        "sẽ",
-        "bị",
-        "được",
-        "chỉ",
-        "hơn",
-        "còn",
-        "nhưng",
+        # EN
+        "the", "why", "how", "what", "and", "for", "with", "from", "that", "this",
+        "into", "are", "was", "were", "who", "will", "can", "not", "but", "you",
+        "your", "about", "real", "truth", "behind", "secret", "actually", "explained",
+        # VI
+        "tại", "sao", "của", "vì", "những", "các", "một", "trong", "với", "cho",
+        "này", "khi", "là", "về", "từ", "đến", "trên", "như", "thế", "nào",
+        "đã", "đang", "sẽ", "bị", "được", "chỉ", "hơn", "còn", "nhưng", "cách",
+        "bí", "mật", "sự", "thật", "điều", "gì", "phía", "sau", "người", "bạn",
+        "và", "cũng", "đều", "rồi", "không", "toàn", "bộ", "vẫn", "nhiều",
+        # DE
+        "warum", "wie", "was", "wer", "und", "oder", "aber", "für", "mit", "von",
+        "aus", "bei", "nach", "über", "unter", "durch", "gegen", "ohne", "der", "die",
+        "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "ist",
+        "sind", "war", "wird", "werden", "hat", "haben", "kann", "nicht", "mehr", "noch",
+        "nur", "zum", "zur", "als", "auf", "sich", "wir", "ihr", "sie", "dein", "deine",
+        "wirklich", "wahrheit", "hinter", "geheimnis",
+        # PL
+        "dlaczego", "jak", "kto", "czy", "oraz", "ale", "lub", "dla", "bez", "pod",
+        "nad", "przed", "przez", "przy", "jest", "był", "była", "było", "będzie",
+        "nie", "tak", "już", "tylko", "więcej", "bardzo", "ten", "tego", "tej", "tym",
+        "się", "prawda", "naprawdę", "sekret",
     }
 )
 _CJK_CHAR_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]")
 _JA_PARTICLES = frozenset("のはがをにでともやかへてだですます")
+_GENERIC_TOPIC_BIGRAMS_JA = frozenset(
+    {
+        "なぜ", "理由", "末路", "構造", "真実", "秘密", "解説", "完全", "徹底",
+        "実は", "衝撃", "本当", "地図", "世界", "経済", "日本", "米国", "中国",
+        "企業", "組織", "崩壊", "仕組", "挑戦", "記録", "歴史", "現代", "わか",
+        "かる", "まで", "から", "こと", "もの", "ため", "どう", "して",
+    }
+)
+_BROAD_MACRO_TOKENS = frozenset(
+    {
+        "vietnam", "việt", "nam", "japan", "nhật", "bản", "america", "usa", "china",
+        "trung", "quốc", "germany", "deutschland", "poland", "polska", "europe",
+        "europa", "châu", "world", "global", "economy", "kinh", "market", "thị",
+        "trường", "money", "tiền", "bank", "ngân", "hàng", "tech", "công", "nghệ",
+        "space", "kosmos", "wszechświat", "universum", "geld", "euro", "zloty",
+        "strom", "prąd", "energy", "năng", "lượng", "company", "doanh", "nghiệp",
+        "tập", "đoàn", "collapse", "sụp", "phá", "sản", "crisis", "khủng", "hoảng",
+        "bubble", "bong", "bóng", "strategy", "chiến", "lược", "history", "lịch",
+        "million", "billion", "triệu", "milliard", "miliard", "procent", "prozent",
+    }
+)
+_SLUG_NOISE_TOKENS = frozenset(
+    {
+        "long", "short", "jp", "ja", "pl", "de", "vi", "en", "ko",
+        "houkai", "hokai", "map", "keizai", "mapa", "ekonomii", "kosmos",
+        "nauka", "wissen", "doboku", "shikumi", "klartext", "kasse",
+        "rozsadny", "portfel", "goc", "nhin", "vu", "otonano", "tomoshibi",
+        "video", "draft", "final", "test", "v1", "v2", "v3",
+    }
+)
+_SPECIFIC_CJK_RUN_RE = re.compile(r"[\u30a0-\u30ff\u4e00-\u9fff]{3,}")
+_EP_PREFIX_RE = re.compile(r"^(?:ep\d+|e\d+|\d{2,4})$", re.IGNORECASE)
+
+TOPIC_DUPLICATE_BLOCK_THRESHOLD = 0.45
+TOPIC_DUPLICATE_WARN_THRESHOLD = 0.30
+TOPIC_SIBLING_BLOCK_THRESHOLD = 0.55
+TOPIC_SLUG_BLOCK_THRESHOLD = 0.60
+TOPIC_ENTITY_COLLISION_MIN_SIM = 0.22
+MIN_DISTINCT_ANGLE_JUSTIFICATION_CHARS = 30
 
 _FOREIGN_LOCAL_DOMESTIC_MARKERS = (
     "hòa lạc",
@@ -667,17 +691,85 @@ _CORP_COLLAPSE_TOPIC_MARKERS = (
 )
 
 
+def _normalize_slug_key(slug: str) -> str:
+    s = (slug or "").strip().lower().replace("\\", "/")
+    s = re.sub(r"(?:__|/)(?:long|short)(?:_[a-z0-9_-]+)?$", "", s)
+    for suffix in ("_long", "_short"):
+        if s.endswith(suffix):
+            s = s[: -len(suffix)]
+            break
+    return s.strip("/")
+
+
+def _is_same_or_excluded_slug(slug: str, exclude_slug: str) -> bool:
+    if not slug or not exclude_slug:
+        return False
+    a = _normalize_slug_key(slug)
+    b = _normalize_slug_key(exclude_slug)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return a.split("/")[-1] == b.split("/")[-1]
+
+
 def _extract_topic_tokens(text: str) -> set[str]:
     low = (text or "").lower()
     tokens: set[str] = set()
-    for w in re.findall(r"[0-9a-zA-ZÀ-ỹ]+", low):
-        if len(w) >= 2 and w not in _TOPIC_STOPWORDS:
+    for w in re.findall(r"[0-9a-zA-ZÀ-ỹĄąĆćĘęŁłŃńÓóŚśŹźŻżÄäÖöÜüß]+", low):
+        if len(w) >= 2 and w not in _TOPIC_STOPWORDS and not _EP_PREFIX_RE.match(w):
             tokens.add(w)
     cjk_stream = "".join(ch for ch in _CJK_CHAR_RE.findall(text or "") if ch not in _JA_PARTICLES)
     if len(cjk_stream) >= 2:
         for i in range(len(cjk_stream) - 1):
-            tokens.add(cjk_stream[i : i + 2])
+            bg = cjk_stream[i : i + 2]
+            if bg not in _GENERIC_TOPIC_BIGRAMS_JA:
+                tokens.add(bg)
     return tokens
+
+
+def _extract_slug_tokens(slug: str) -> set[str]:
+    norm = _normalize_slug_key(slug).split("/")[-1]
+    tokens: set[str] = set()
+    for w in re.findall(r"[0-9a-zA-Z]+", norm):
+        if len(w) >= 3 and w not in _SLUG_NOISE_TOKENS and w not in _TOPIC_STOPWORDS and not _EP_PREFIX_RE.match(w):
+            tokens.add(w)
+    return tokens
+
+
+def _compute_slug_similarity(slug_a: str, slug_b: str) -> float:
+    ta = _extract_slug_tokens(slug_a)
+    tb = _extract_slug_tokens(slug_b)
+    if len(ta) < 2 or len(tb) < 2:
+        return 0.0
+    common = ta & tb
+    if len(common) < 2:
+        return 0.0
+    return len(common) / max(1, min(len(ta), len(tb)))
+
+
+def _extract_specific_entities(text: str) -> set[str]:
+    """Extract specific subject entities (brands, companies, narrow places/events), excluding broad macro terms."""
+    entities: set[str] = set()
+    raw = text or ""
+    # 1. Latin proper-like or specific long tokens (capitalized mid-text or distinctive >=5-char non-broad words)
+    words = re.findall(r"[0-9a-zA-ZÀ-ỹĄąĆćĘęŁłŃńÓóŚśŹźŻżÄäÖöÜüß]+", raw)
+    for idx, w in enumerate(words):
+        lw = w.lower()
+        if len(lw) < 4 or lw in _TOPIC_STOPWORDS or lw in _BROAD_MACRO_TOKENS or lw in _SLUG_NOISE_TOKENS:
+            continue
+        if _EP_PREFIX_RE.match(lw) or lw.isdigit():
+            continue
+        # Capitalized token (proper noun / brand / acronym) anywhere, or ALL-CAPS >=3 chars
+        if (w[0].isupper() and (idx > 0 or w.isupper() or len(w) >= 5)) or (w.isupper() and len(w) >= 3):
+            entities.add(lw)
+    # 2. Specific Katakana/Kanji compound terms >= 3 chars
+    for run in _SPECIFIC_CJK_RUN_RE.findall(raw):
+        if run in _GENERIC_TOPIC_BIGRAMS_JA:
+            continue
+        if len(run) >= 3 and not all(run[i : i + 2] in _GENERIC_TOPIC_BIGRAMS_JA for i in range(len(run) - 1)):
+            entities.add(run)
+    return entities
 
 
 def _compute_topic_similarity(a: str, b: str) -> float:
@@ -685,7 +777,146 @@ def _compute_topic_similarity(a: str, b: str) -> float:
     tb = _extract_topic_tokens(b)
     if len(ta) < 2 or len(tb) < 2:
         return 0.0
-    return len(ta & tb) / max(1, min(len(ta), len(tb)))
+    common = ta & tb
+    if len(common) < 2:
+        return 0.0
+    return len(common) / max(1, min(len(ta), len(tb)))
+
+
+def extract_plan_topic_bundle(plan: dict[str, Any], fallback_slug: str = "") -> dict[str, Any]:
+    """Extract normalized topic metadata from a script_draft.json or script_plan.json."""
+    title = str(plan.get("title") or plan.get("project_name") or "").strip()
+    title_opts = [str(t).strip() for t in (plan.get("title_options") or []) if str(t).strip()]
+    if not title and title_opts:
+        title = title_opts[0]
+    tags = [str(t).strip().lstrip("#") for t in (plan.get("youtube_tags") or []) if str(t).strip()]
+    hashtags = [str(t).strip().lstrip("#") for t in (plan.get("hashtags") or []) if str(t).strip()]
+    thesis_parts = [
+        str(plan.get("topic_thesis") or "").strip(),
+        str(plan.get("hook_banner") or "").strip(),
+        " ".join(title_opts[:3]),
+        " ".join(tags[:8]),
+        " ".join(hashtags[:5]),
+    ]
+    thesis = " ".join(p for p in thesis_parts if p).strip()
+    return {
+        "topic": title or fallback_slug,
+        "thesis": thesis,
+        "pillar": str(plan.get("pillar") or "").strip(),
+        "reference_url": str(plan.get("reference_source_url") or "").strip(),
+        "episode_slug": str(plan.get("episode_slug") or fallback_slug or "").strip(),
+        "distinct_angle_justification": str(
+            plan.get("distinct_angle_justification") or plan.get("series_followup_reason") or ""
+        ).strip(),
+    }
+
+
+def _scan_uncommitted_run_plans(channel_id: str, exclude_run_slug: str = "") -> list[dict[str, Any]]:
+    """Collect uncommitted script_draft.json / script_plan.json under runs/<channel_id>/."""
+    ch_runs_dir = RUNS_DIR / channel_id
+    if not ch_runs_dir.is_dir():
+        return []
+    items: list[dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    patterns = (
+        "*/script_plan.json",
+        "*/long/script_plan.json",
+        "*/script_draft.json",
+        "*/long/script_draft.json",
+    )
+    for pat in patterns:
+        for p in sorted(ch_runs_dir.glob(pat)):
+            ep_slug = p.parent.parent.name if p.parent.name in ("long", "short") else p.parent.name
+            if ep_slug.startswith("_") or _is_same_or_excluded_slug(ep_slug, exclude_run_slug):
+                continue
+            if ep_slug in seen_slugs:
+                continue
+            try:
+                data = json.loads(p.read_text(encoding="utf-8-sig"))
+            except Exception:
+                continue
+            if not isinstance(data, dict):
+                continue
+            seen_slugs.add(ep_slug)
+            bundle = extract_plan_topic_bundle(data, fallback_slug=ep_slug)
+            items.append(
+                {
+                    "run_slug": ep_slug,
+                    "title": bundle["topic"],
+                    "thesis": bundle["thesis"],
+                    "reference_url": bundle["reference_url"],
+                    "source_file": p.name,
+                }
+            )
+    return items
+
+
+def _check_sibling_channel_duplicates(
+    channel_id: str,
+    mkt: str,
+    topic: str,
+    cand_text: str,
+    ref_sid: str,
+    ref_clean: str,
+    check_topic_sim: bool = False,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Check active sibling channels in the same target market for duplicate ref URLs or heavy topic overlap."""
+    reasons: list[str] = []
+    matches: list[dict[str, Any]] = []
+    if not DATA_DIR.is_dir():
+        return reasons, matches
+    for cfg_p in sorted(CHANNELS_DIR.glob("*.json")):
+        try:
+            sib_cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        sib_id = str(sib_cfg.get("channel_id") or cfg_p.stem).strip()
+        if sib_id == channel_id or str(sib_cfg.get("target_market") or "").strip().lower().split("-")[0] != mkt:
+            continue
+        if (sib_cfg.get("pipeline_profile") or {}).get("status") != "active":
+            continue
+        sib_db = DATA_DIR / f"{sib_id}.db"
+        if not sib_db.exists():
+            continue
+        try:
+            s_conn = sqlite3.connect(sib_db)
+            s_conn.row_factory = sqlite3.Row
+            s_cols = {r[1] for r in s_conn.execute("PRAGMA table_info(productions)").fetchall()}
+            sel_cols = [c for c in ("run_slug", "title", "project_name", "reference_source_url", "hook_banner") if c in s_cols]
+            if not sel_cols:
+                s_conn.close()
+                continue
+            for s_row in s_conn.execute(f"SELECT {', '.join(sel_cols)} FROM productions").fetchall():
+                s_slug = str(s_row["run_slug"] or "")
+                if s_slug.startswith("_"):
+                    continue
+                s_title = str(s_row["title"] or s_row["project_name"] or "")
+                if (ref_sid or ref_clean) and "reference_source_url" in s_cols:
+                    ex_ref = str(s_row["reference_source_url"] or "").strip()
+                    ex_sid = extract_canonical_source_id(ex_ref) if ex_ref else ""
+                    if (ref_sid and ex_sid and ref_sid == ex_sid) or (ref_clean and ex_ref and ref_clean == ex_ref):
+                        reasons.append(
+                            f"Trùng `reference_source_url` (`{ref_sid or ref_clean}`) với kênh anh em `{sib_id}` (tập `{s_slug}`)."
+                        )
+                        matches.append({"kind": "sibling_reference_url", "channel": sib_id, "run_slug": s_slug, "title": s_title})
+                        break
+                if check_topic_sim:
+                    ex_blob = " ".join(
+                        str(s_row[k] or "") for k in ("title", "project_name", "hook_banner") if k in s_cols
+                    ).strip()
+                    sim_s = max(
+                        _compute_topic_similarity(topic, s_title),
+                        _compute_topic_similarity(cand_text, ex_blob),
+                    )
+                    if sim_s >= TOPIC_SIBLING_BLOCK_THRESHOLD:
+                        reasons.append(
+                            f"Trùng chủ đề nặng ({sim_s*100:.0f}%) với kênh anh em cùng thị trường `{sib_id}` (tập `{s_slug}`: '{s_title}')."
+                        )
+                        matches.append({"kind": "sibling_topic_similarity", "channel": sib_id, "run_slug": s_slug, "overlap": round(sim_s, 3), "title": s_title})
+            s_conn.close()
+        except Exception:
+            pass
+    return reasons, matches
 
 
 def _infer_default_pillar(dna: dict[str, Any], text: str) -> str:
@@ -702,6 +933,60 @@ def _infer_default_pillar(dna: dict[str, Any], text: str) -> str:
     return next(iter(pillars.keys()))
 
 
+def _evaluate_topic_collision(
+    cand_topic: str,
+    cand_text: str,
+    cand_slug: str,
+    cand_entities: set[str],
+    existing_slug: str,
+    existing_title: str,
+    existing_blob: str,
+    label: str,
+    has_distinct_angle: bool,
+) -> tuple[str | None, str | None, dict[str, Any] | None]:
+    """Evaluate topic, slug, and specific-entity collision against one existing episode/draft."""
+    sim_title = _compute_topic_similarity(cand_topic, existing_title)
+    sim_full = _compute_topic_similarity(cand_text, existing_blob)
+    sim = max(sim_title, sim_full)
+    slug_sim = _compute_slug_similarity(cand_slug, existing_slug) if cand_slug and existing_slug else 0.0
+    shared_entities = sorted(cand_entities & _extract_specific_entities(f"{existing_title} {existing_blob}"))
+
+    if sim >= TOPIC_DUPLICATE_BLOCK_THRESHOLD:
+        return (
+            "block",
+            f"Trùng lặp chủ đề ({sim*100:.0f}% >= {TOPIC_DUPLICATE_BLOCK_THRESHOLD*100:.0f}%) với {label} `{existing_slug}`: '{existing_title}'.",
+            {"kind": f"{label}_similarity", "run_slug": existing_slug, "overlap": round(sim, 3), "title": existing_title},
+        )
+    if slug_sim >= TOPIC_SLUG_BLOCK_THRESHOLD:
+        return (
+            "block",
+            f"Trùng tên/chủ đề slug ({slug_sim*100:.0f}% >= {TOPIC_SLUG_BLOCK_THRESHOLD*100:.0f}%) với {label} `{existing_slug}`: '{existing_title}'.",
+            {"kind": f"{label}_slug_similarity", "run_slug": existing_slug, "overlap": round(slug_sim, 3), "title": existing_title},
+        )
+    entity_hit = (len(shared_entities) >= 2) or (len(shared_entities) >= 1 and sim >= TOPIC_ENTITY_COLLISION_MIN_SIM)
+    if entity_hit:
+        ent_txt = ", ".join(shared_entities[:3])
+        if has_distinct_angle and sim < TOPIC_DUPLICATE_BLOCK_THRESHOLD:
+            return (
+                "warn",
+                f"Trùng chủ thể cụ thể [{ent_txt}] ({sim*100:.0f}%) với {label} `{existing_slug}` nhưng đã khai báo `distinct_angle_justification` — giữ góc phân tích hoàn toàn mới.",
+                {"kind": f"{label}_entity_followup", "run_slug": existing_slug, "overlap": round(sim, 3), "entities": shared_entities[:3], "title": existing_title},
+            )
+        return (
+            "block",
+            f"Trùng chủ thể cụ thể [{ent_txt}] + góc chủ đề ({sim*100:.0f}%) với {label} `{existing_slug}`: '{existing_title}'. "
+            f"Đổi chủ đề khác hoặc khai báo `distinct_angle_justification` (>= {MIN_DISTINCT_ANGLE_JUSTIFICATION_CHARS} ký tự) nếu là góc tiếp cận hoàn toàn mới.",
+            {"kind": f"{label}_entity_collision", "run_slug": existing_slug, "overlap": round(sim, 3), "entities": shared_entities[:3], "title": existing_title},
+        )
+    if sim >= TOPIC_DUPLICATE_WARN_THRESHOLD:
+        return (
+            "warn",
+            f"Chủ đề khá gần ({sim*100:.0f}%) với {label} `{existing_slug}`: '{existing_title}' — cần góc tiếp cận & dữ kiện mới rõ rệt.",
+            None,
+        )
+    return None, None, None
+
+
 def audit_topic_for_channel(
     channel_id: str,
     topic: str,
@@ -709,6 +994,9 @@ def audit_topic_for_channel(
     thesis: str = "",
     reference_url: str = "",
     db_conn: sqlite3.Connection | None = None,
+    exclude_run_slug: str = "",
+    candidate_slug: str = "",
+    distinct_angle_justification: str = "",
 ) -> dict[str, Any]:
     dna = load_channel_dna(channel_id)
     mkt = str(dna.get("target_market") or "").strip().lower().split("-")[0]
@@ -725,6 +1013,7 @@ def audit_topic_for_channel(
         duplicate_matches: list[dict[str, Any]] = []
         status = "OK"
         suggested_channel = channel_id
+        has_distinct_angle = len((distinct_angle_justification or "").strip()) >= MIN_DISTINCT_ANGLE_JUSTIFICATION_CHARS
 
         chosen_pillar = (pillar or "").strip() or _infer_default_pillar(dna, f"{topic} {thesis}")
         if pillars_cfg and chosen_pillar not in pillars_cfg:
@@ -741,111 +1030,100 @@ def audit_topic_for_channel(
             for row in conn.execute(
                 "SELECT run_slug, title, project_name, reference_source_url FROM productions"
             ).fetchall():
+                r_slug = str(row["run_slug"] or "")
+                if r_slug.startswith("_") or _is_same_or_excluded_slug(r_slug, exclude_run_slug):
+                    continue
                 ex_ref = str(row["reference_source_url"] or "").strip()
                 ex_sid = extract_canonical_source_id(ex_ref) if ex_ref else ""
                 if (ref_sid and ex_sid and ref_sid == ex_sid) or (ref_clean and ex_ref and ref_clean == ex_ref):
                     status = "BLOCKED_DUPLICATE"
                     reasons.append(
-                        f"Trùng `reference_source_url` (`{ref_sid or ref_clean}`) với tập `{row['run_slug']}` trên kênh `{channel_id}`."
+                        f"Trùng `reference_source_url` (`{ref_sid or ref_clean}`) với tập `{r_slug}` trên kênh `{channel_id}`."
                     )
-                    duplicate_matches.append({"kind": "reference_url", "channel": channel_id, "run_slug": row["run_slug"], "title": row["title"] or row["project_name"]})
+                    duplicate_matches.append({"kind": "reference_url", "channel": channel_id, "run_slug": r_slug, "title": row["title"] or row["project_name"]})
                     break
 
             for row in conn.execute("SELECT source_id, used_in_run, title FROM used_sources").fetchall():
+                u_slug = str(row["used_in_run"] or "")
+                if u_slug.startswith("_") or _is_same_or_excluded_slug(u_slug, exclude_run_slug):
+                    continue
                 if ref_sid and row["source_id"] == ref_sid:
                     status = "BLOCKED_DUPLICATE"
-                    reasons.append(f"Nguồn `{ref_sid}` đã nằm trong `used_sources` của `{row['used_in_run']}` ({channel_id}).")
-                    duplicate_matches.append({"kind": "used_source", "channel": channel_id, "run_slug": row["used_in_run"], "title": row["title"]})
+                    reasons.append(f"Nguồn `{ref_sid}` đã nằm trong `used_sources` của `{u_slug}` ({channel_id}).")
+                    duplicate_matches.append({"kind": "used_source", "channel": channel_id, "run_slug": u_slug, "title": row["title"]})
                     break
 
-            # Also check active sibling channels of same target market if using real workspace DBs
-            if owns_conn and DATA_DIR.is_dir():
-                for cfg_p in sorted(CHANNELS_DIR.glob("*.json")):
-                    try:
-                        sib_cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
-                    except Exception:
-                        continue
-                    sib_id = str(sib_cfg.get("channel_id") or cfg_p.stem).strip()
-                    if sib_id == channel_id or str(sib_cfg.get("target_market") or "").strip().lower().split("-")[0] != mkt:
-                        continue
-                    if (sib_cfg.get("pipeline_profile") or {}).get("status") != "active":
-                        continue
-                    sib_db = DATA_DIR / f"{sib_id}.db"
-                    if not sib_db.exists():
-                        continue
-                    try:
-                        s_conn = sqlite3.connect(sib_db)
-                        s_conn.row_factory = sqlite3.Row
-                        s_cols = {r[1] for r in s_conn.execute("PRAGMA table_info(productions)").fetchall()}
-                        if "reference_source_url" in s_cols:
-                            for s_row in s_conn.execute("SELECT run_slug, title, project_name, reference_source_url FROM productions").fetchall():
-                                ex_ref = str(s_row["reference_source_url"] or "").strip()
-                                ex_sid = extract_canonical_source_id(ex_ref) if ex_ref else ""
-                                if (ref_sid and ex_sid and ref_sid == ex_sid) or (ref_clean and ex_ref and ref_clean == ex_ref):
-                                    status = "BLOCKED_DUPLICATE"
-                                    reasons.append(
-                                        f"Trùng `reference_source_url` (`{ref_sid or ref_clean}`) với kênh anh em `{sib_id}` (tập `{s_row['run_slug']}`)."
-                                    )
-                                    duplicate_matches.append({"kind": "sibling_reference_url", "channel": sib_id, "run_slug": s_row["run_slug"], "title": s_row["title"] or s_row["project_name"]})
-                                    break
-                        s_conn.close()
-                    except Exception:
-                        pass
+            if owns_conn:
+                sib_reasons, sib_matches = _check_sibling_channel_duplicates(
+                    channel_id, mkt, topic, f"{topic} {thesis}".strip(), ref_sid, ref_clean, check_topic_sim=False
+                )
+                if sib_reasons:
+                    status = "BLOCKED_DUPLICATE"
+                    reasons.extend(sib_reasons)
+                    duplicate_matches.extend(sib_matches)
 
-        # 3. Cross-production, draft, and idea similarity check (supports Latin & CJK bigrams)
+        # 3. Cross-production, draft/plan, slug, entity, and idea similarity check
         cand_text = f"{topic} {thesis}".strip()
+        cand_entities = _extract_specific_entities(f"{topic} {thesis}")
+        seen_prod_slugs: set[str] = set()
         for row in conn.execute(
             "SELECT run_slug, project_name, title, hook_banner, opening_sentence, publish_status FROM productions"
         ).fetchall():
+            r_slug = str(row["run_slug"] or "")
+            if r_slug.startswith("_") or _is_same_or_excluded_slug(r_slug, exclude_run_slug):
+                continue
+            seen_prod_slugs.add(_normalize_slug_key(r_slug).split("/")[-1])
+            ex_title = str(row["title"] or row["project_name"] or "")
             existing_text = " ".join(
                 str(row[k] or "") for k in ("title", "project_name", "hook_banner", "opening_sentence")
             ).strip()
-            sim_title = _compute_topic_similarity(topic, str(row["title"] or row["project_name"] or ""))
-            sim_full = _compute_topic_similarity(cand_text, existing_text)
-            sim = max(sim_title, sim_full)
-            if sim >= 0.55:
-                status = "BLOCKED_DUPLICATE"
-                reasons.append(
-                    f"Trùng lặp chủ đề ({sim*100:.0f}%) với tập `{row['run_slug']}` "
-                    f"[{row['publish_status']}]: '{row['title'] or row['project_name']}'"
-                )
-                duplicate_matches.append({"kind": "production_similarity", "channel": channel_id, "run_slug": row["run_slug"], "overlap": round(sim, 3), "title": row["title"] or row["project_name"]})
-            elif sim >= 0.38:
-                warnings.append(
-                    f"Chủ đề hơi gần ({sim*100:.0f}%) với tập `{row['run_slug']}`: '{row['title'] or row['project_name']}' — cần góc tiếp cận mới rõ rệt."
-                )
-
-        # Also inspect uncommitted script_draft.json runs under runs/<channel_id>/
-        if owns_conn:
-            ch_runs_dir = RUNS_DIR / channel_id
-            if ch_runs_dir.is_dir():
-                for draft_p in sorted(ch_runs_dir.glob("*/script_draft.json")):
-                    try:
-                        dr = json.loads(draft_p.read_text(encoding="utf-8"))
-                    except Exception:
-                        continue
-                    dr_ref = str(dr.get("reference_source_url") or "").strip()
-                    dr_sid = extract_canonical_source_id(dr_ref) if dr_ref else ""
-                    if ref_sid and dr_sid and ref_sid == dr_sid:
-                        status = "BLOCKED_DUPLICATE"
-                        reasons.append(f"Trùng `reference_source_url` với bản thảo chưa render `{draft_p.parent.name}`.")
-                        duplicate_matches.append({"kind": "draft_ref", "channel": channel_id, "run_slug": draft_p.parent.name, "title": dr.get("title", "")})
-                    dr_title = " ".join([str(dr.get("title") or ""), str(dr.get("project_name") or "")])
-                    sim_d = _compute_topic_similarity(cand_text, dr_title)
-                    if sim_d >= 0.55:
-                        status = "BLOCKED_DUPLICATE"
-                        reasons.append(f"Trùng chủ đề ({sim_d*100:.0f}%) với bản thảo `{draft_p.parent.name}`: '{dr.get('title') or draft_p.parent.name}'.")
-                        duplicate_matches.append({"kind": "draft_similarity", "channel": channel_id, "run_slug": draft_p.parent.name, "overlap": round(sim_d, 3), "title": dr.get("title", "")})
-
-        for row in conn.execute("SELECT id, headline, thesis, status FROM ideas WHERE status != 'rejected'").fetchall():
-            sim_i = max(
-                _compute_topic_similarity(topic, str(row["headline"] or "")),
-                _compute_topic_similarity(cand_text, f"{row['headline']} {row['thesis']}"),
+            sev, msg, match = _evaluate_topic_collision(
+                topic, cand_text, candidate_slug, cand_entities, r_slug, ex_title, existing_text,
+                label=f"tập [{row['publish_status']}]", has_distinct_angle=has_distinct_angle,
             )
-            if sim_i >= 0.55:
+            if sev == "block" and msg:
                 status = "BLOCKED_DUPLICATE"
-                reasons.append(f"Trùng chủ đề ({sim_i*100:.0f}%) với ý tưởng #{row['id']}: '{row['headline']}'.")
-                duplicate_matches.append({"kind": "idea_similarity", "channel": channel_id, "idea_id": row["id"], "title": row["headline"]})
+                reasons.append(msg)
+                if match:
+                    match["channel"] = channel_id
+                    duplicate_matches.append(match)
+            elif sev == "warn" and msg:
+                warnings.append(msg)
+
+        if owns_conn:
+            for item in _scan_uncommitted_run_plans(channel_id, exclude_run_slug=exclude_run_slug):
+                u_slug = item["run_slug"]
+                if _normalize_slug_key(u_slug).split("/")[-1] in seen_prod_slugs:
+                    continue
+                dr_sid = extract_canonical_source_id(item["reference_url"]) if item["reference_url"] else ""
+                if ref_sid and dr_sid and ref_sid == dr_sid:
+                    status = "BLOCKED_DUPLICATE"
+                    reasons.append(f"Trùng `reference_source_url` với bản thảo/plan chưa render `{u_slug}`.")
+                    duplicate_matches.append({"kind": "draft_ref", "channel": channel_id, "run_slug": u_slug, "title": item["title"]})
+                sev, msg, match = _evaluate_topic_collision(
+                    topic, cand_text, candidate_slug, cand_entities, u_slug, item["title"],
+                    f"{item['title']} {item['thesis']}".strip(), label="bản thảo/plan",
+                    has_distinct_angle=has_distinct_angle,
+                )
+                if sev == "block" and msg:
+                    status = "BLOCKED_DUPLICATE"
+                    reasons.append(msg)
+                    if match:
+                        match["channel"] = channel_id
+                        duplicate_matches.append(match)
+                elif sev == "warn" and msg:
+                    warnings.append(msg)
+
+        if not exclude_run_slug:
+            for row in conn.execute("SELECT id, headline, thesis, status FROM ideas WHERE status != 'rejected'").fetchall():
+                sim_i = max(
+                    _compute_topic_similarity(topic, str(row["headline"] or "")),
+                    _compute_topic_similarity(cand_text, f"{row['headline']} {row['thesis']}"),
+                )
+                if sim_i >= TOPIC_DUPLICATE_BLOCK_THRESHOLD:
+                    status = "BLOCKED_DUPLICATE"
+                    reasons.append(f"Trùng chủ đề ({sim_i*100:.0f}%) với ý tưởng #{row['id']}: '{row['headline']}'.")
+                    duplicate_matches.append({"kind": "idea_similarity", "channel": channel_id, "idea_id": row["id"], "title": row["headline"]})
 
         # 4. Market fit & Wrong-Channel Check (chống sai chủ đề kênh / nội địa lạc thị trường)
         low_blob = cand_text.lower()
@@ -882,6 +1160,16 @@ def audit_topic_for_channel(
                             f"— sai DNA sụp đổ tổ chức của `hokai_keizai_jp`; phải chuyển sang `map_keizai_jp`."
                         )
 
+        # 4b. Heavy duplicate check across sibling channels of same target market (only if channel-fit passed)
+        if status == "OK" and owns_conn:
+            sib_t_reasons, sib_t_matches = _check_sibling_channel_duplicates(
+                channel_id, mkt, topic, cand_text, "", "", check_topic_sim=True
+            )
+            if sib_t_reasons:
+                status = "BLOCKED_DUPLICATE"
+                reasons.extend(sib_t_reasons)
+                duplicate_matches.extend(sib_t_matches)
+
         # 5. Pillar quota check
         quota = compute_recommended_pillar(conn, dna)
         p_info = (quota.get("pillars") or {}).get(chosen_pillar) or {}
@@ -909,6 +1197,28 @@ def audit_topic_for_channel(
             conn.close()
 
 
+def audit_plan_topic_duplication(
+    channel_id: str,
+    plan: dict[str, Any],
+    run_slug: str = "",
+    db_conn: sqlite3.Connection | None = None,
+) -> dict[str, Any]:
+    """Hard-gate helper for script_draft.json / script_plan.json to block duplicate topics before hunting/rendering."""
+    bundle = extract_plan_topic_bundle(plan, fallback_slug=run_slug)
+    eff_slug = run_slug or bundle["episode_slug"]
+    return audit_topic_for_channel(
+        channel_id=channel_id,
+        topic=bundle["topic"],
+        pillar=bundle["pillar"],
+        thesis=bundle["thesis"],
+        reference_url=bundle["reference_url"],
+        db_conn=db_conn,
+        exclude_run_slug=eff_slug,
+        candidate_slug=eff_slug,
+        distinct_angle_justification=bundle["distinct_angle_justification"],
+    )
+
+
 def cmd_add_idea(
     pillar: str,
     headline: str,
@@ -917,6 +1227,7 @@ def cmd_add_idea(
     queries: list[str],
     forecast_score: float = 0.0,
     reference_url: str = "",
+    distinct_angle_justification: str = "",
 ) -> None:
     conn = get_conn()
     backfill_existing_runs(conn)
@@ -928,6 +1239,7 @@ def cmd_add_idea(
         thesis=f"{thesis} {hook_angle}",
         reference_url=reference_url,
         db_conn=conn,
+        distinct_angle_justification=distinct_angle_justification,
     )
     if not audit["accepted"]:
         print(
@@ -1263,6 +1575,7 @@ def main() -> None:
     p_idea.add_argument("--queries", nargs="+", required=True)
     p_idea.add_argument("--forecast-score", type=float, default=0.0)
     p_idea.add_argument("--ref-url", default="")
+    p_idea.add_argument("--distinct-angle", default="")
 
     p_chk = sub.add_parser("check-source", help="Check if a video URL/ID was already used")
     p_chk.add_argument("--url", required=True)
@@ -1272,6 +1585,9 @@ def main() -> None:
     p_ctop.add_argument("--pillar", default="")
     p_ctop.add_argument("--thesis", default="")
     p_ctop.add_argument("--ref-url", default="")
+    p_ctop.add_argument("--exclude-slug", default="")
+    p_ctop.add_argument("--candidate-slug", default="")
+    p_ctop.add_argument("--distinct-angle", default="")
     p_ctop.add_argument("--strict-exit", action="store_true")
 
     p_mpub = sub.add_parser("mark-published", help="Mark a rendered episode as published on YouTube")
@@ -1297,11 +1613,29 @@ def main() -> None:
     elif args.cmd == "set-preset":
         cmd_set_preset(args.preset, args.channel_name, args.brand_tag, args.voice)
     elif args.cmd == "add-idea":
-        cmd_add_idea(args.pillar, args.headline, args.thesis, args.hook_angle, args.queries, args.forecast_score, args.ref_url)
+        cmd_add_idea(
+            args.pillar,
+            args.headline,
+            args.thesis,
+            args.hook_angle,
+            args.queries,
+            args.forecast_score,
+            args.ref_url,
+            args.distinct_angle,
+        )
     elif args.cmd == "check-source":
         cmd_check_source(args.url)
     elif args.cmd == "check-topic":
-        res = audit_topic_for_channel(cid, args.topic, pillar=args.pillar, thesis=args.thesis, reference_url=args.ref_url)
+        res = audit_topic_for_channel(
+            cid,
+            args.topic,
+            pillar=args.pillar,
+            thesis=args.thesis,
+            reference_url=args.ref_url,
+            exclude_run_slug=args.exclude_slug,
+            candidate_slug=args.candidate_slug,
+            distinct_angle_justification=args.distinct_angle,
+        )
         print(json.dumps(res, ensure_ascii=False, indent=2))
         if args.strict_exit and not res["accepted"]:
             raise SystemExit(2)

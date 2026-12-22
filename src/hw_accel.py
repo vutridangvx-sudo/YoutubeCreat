@@ -10,6 +10,8 @@ Environment controls:
   - SVP_ENCODER = auto | nvenc | videotoolbox | cpu   (default: auto)
   - SVP_WORKERS = <int>                               (default: 4 on GPU, 2..4 on CPU)
   - SVP_NVENC_PRESET = p1..p7                         (default: p4)
+  - SVP_ENCODE_PROFILE = standard | still              (default: standard; set per build
+                                                      from the channel archetype)
 """
 from __future__ import annotations
 
@@ -143,6 +145,44 @@ def get_parallel_workers(max_cap: int = 6) -> int:
     return min(max_cap, max(2, cpu_cnt // 4))
 
 
+# Encode profiles: `still` is for slow Ken Burns over illustrations / ambient
+# backgrounds, where CRF 15-17 with a 1s GOP wastes ~8 Mbps on near-identical frames.
+ENCODE_PROFILES: dict[str, dict[str, int]] = {
+    "standard": {"crf_offset": 0, "min_gop": 0},
+    "still": {"crf_offset": 5, "min_gop": 180},
+}
+_STILL_ARCHETYPES = {"illustrated_storytelling", "audio_first_ambient"}
+
+
+def encode_profile_for_archetype(archetype: str | None, override: str | None = None) -> str:
+    """Pick the encode profile for a channel: explicit override wins, else by archetype."""
+    ov = (override or "").strip().lower()
+    if ov in ENCODE_PROFILES:
+        return ov
+    return "still" if (archetype or "").strip().lower() in _STILL_ARCHETYPES else "standard"
+
+
+def get_encode_profile() -> str:
+    name = (os.environ.get("SVP_ENCODE_PROFILE") or "standard").strip().lower()
+    return name if name in ENCODE_PROFILES else "standard"
+
+
+def set_encode_profile(name: str) -> str:
+    """Activate a profile for this process (and FFmpeg helpers it spawns)."""
+    name = (name or "standard").strip().lower()
+    if name not in ENCODE_PROFILES:
+        name = "standard"
+    os.environ["SVP_ENCODE_PROFILE"] = name
+    return name
+
+
+def encoder_cache_tag(force_cpu: bool = False) -> str:
+    """Encoder identity for cache keys: changes when the encode profile changes."""
+    enc = get_active_encoder(force_cpu=force_cpu)
+    prof = get_encode_profile()
+    return enc if prof == "standard" else f"{enc}@{prof}"
+
+
 def video_encode_args(
     crf: int = 16,
     cpu_preset: str = "fast",
@@ -156,6 +196,10 @@ def video_encode_args(
     Build H.264 encoder CLI arguments matching `crf` quality on NVENC, VideoToolbox, or libx264.
     """
     enc = get_active_encoder(force_cpu=force_cpu)
+    prof = ENCODE_PROFILES[get_encode_profile()]
+    crf = int(crf) + prof["crf_offset"]
+    if prof["min_gop"]:
+        gop = max(int(gop or 0), prof["min_gop"])
     args: list[str]
     if enc == "h264_nvenc":
         nv_preset = (os.environ.get("SVP_NVENC_PRESET") or "p4").strip()
@@ -254,6 +298,7 @@ def describe_accel() -> dict[str, object]:
         "videotoolbox_available": _probe_videotoolbox_runtime(),
         "workers": get_parallel_workers(),
         "nvenc_preset": (os.environ.get("SVP_NVENC_PRESET") or "p4").strip(),
+        "encode_profile": get_encode_profile(),
     }
 
 

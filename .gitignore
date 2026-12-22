@@ -14,11 +14,12 @@ wheels/
 # Local binary tools (realesrgan-ncnn-vulkan)
 tools/realesrgan/
 
-# Remotion & HyperFrames
+# Remotion, HyperFrames & Rust Render Core build artifacts
 remotion/node_modules/
 remotion/out/
 hyperframes/node_modules/
 hyperframes/out/
+rust_render_core/target/
 
 # Local data, SQLite DBs, digests & OAuth credentials (never commit)
 data/
@@ -31,12 +32,28 @@ oauth_upload_tokens/
 # Created channels, channel assets & channel-specific skills (code-only repo)
 channels/
 config/channels/
+projects/
 assets/goc_nhin_vu/
 assets/hokai_keizai_jp/
 assets/map_keizai_jp/
+assets/conflict_osint/
+assets/conflict_osint_jp/
+assets/doboku_shikumi_jp/
+assets/klartext_kasse_de/
+assets/kosmos_nauka_pl/
+assets/kosmos_wissen_de/
+assets/mapa_ekonomii_pl/
+assets/otonano_tomoshibi_jp/
+assets/rozsadny_portfel_pl/
+assets/saida_simri_ko/
+assets/tech_decode/
 .agents/skills/kenh-*/
 .agents/skills/goc-nhin-cua-vu/
+.agents/skills/otonano-tomoshibi-producer/
 .agents/_archived_skills/
+
+# One-off episode repair scripts
+tools/*ep04*.py
 
 # Generated videos, B-roll, demo renders & legacy archive (never commit)
 _archive_legacy/

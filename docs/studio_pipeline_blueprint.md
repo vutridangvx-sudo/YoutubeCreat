@@ -38,18 +38,20 @@ Mỗi kênh chỉ lưu cấu hình riêng tại **2 vị trí**:
 
 ---
 
-## 3. Bảng Đối Chiếu 12 Kênh Hiện Tại
+## 3. Bảng Đối Chiếu 14 Kênh Hiện Tại
 
 | Channel ID | Trạng thái | Market | Archetype | Discovery Mode | Approval Gate | TTS Engine / Voice | Phụ đề (`burn L/S`) | CapCut | Skill Kênh |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `goc_nhin_vu` | **active** | `vi` | `explainer_motion_2d` | `vu_thesis` | `two_stage_human` | `vieneu` / `Thanh Bình` (`0.94`) | `False / False` | `True` | `goc-nhin-cua-vu` |
 | `hokai_keizai_jp` | **active** | `ja` | `editorial_commentary` | `corridor_arbitrage` | `bilingual_review` | `edge` / `ja-JP-KeitaNeural` | `True / True` (telop) | `False` | `kenh-hokai-keizai-jp` |
 | `klartext_kasse_de` | **active** | `de` | `illustrated_storytelling` | `corridor_arbitrage` | `bilingual_review` | `edge` / `de-DE-ChristophNeural` | `False / True` | `False` | `kenh-klartext-kasse-de` |
+| `saida_simri_ko` | **active** | `ko` | `illustrated_storytelling` | `corridor_arbitrage` | `bilingual_review` | `edge` / `ko-KR-InJoonNeural` | `False / True` | `False` | `kenh-saida-simri-ko` |
 | `kosmos_nauka_pl` | **active** | `pl` | `explainer_motion_2d` | `corridor_arbitrage` | `bilingual_review` | `edge` / `pl-PL-MarekNeural` | `False / False` | `False` | `kenh-kosmos-nauka-pl` |
 | `mapa_ekonomii_pl` | **active** | `pl` | `map_motion_doc` | `corridor_arbitrage` | `bilingual_review` | `edge` / `pl-PL-MarekNeural` | `False / False` | `False` | `kenh-mapa-ekonomii-pl` |
 | `rozsadny_portfel_pl` | **active** | `pl` | `documentary_broll` | `corridor_arbitrage` | `bilingual_review` | `edge` / `pl-PL-MarekNeural` | `False / True` | `False` | `kenh-rozsadny-portfel-pl` |
 | `kosmos_wissen_de` | standby | `de` | `explainer_motion_2d` | `corridor_arbitrage` | `bilingual_review` | `edge` / `de-DE-ChristophNeural` | `False / False` | `False` | `kenh-kosmos-wissen-de` |
 | `doboku_shikumi_jp` | standby | `ja` | `explainer_motion_2d` | `corridor_arbitrage` | `bilingual_review` | `edge` / `ja-JP-KeitaNeural` | `True / True` (telop) | `False` | `kenh-doboku-shikumi-jp` |
+| `otonano_tomoshibi_jp` | standby | `ja` | `illustrated_storytelling` | `corridor_arbitrage` | `two_stage_human` | `aivis` / `阿井田 茂 (Calm)` (`0.92`) | `True / True` (telop Mincho) | `False` | `otonano-tomoshibi-producer` |
 | `map_keizai_jp` | standby | `ja` | `map_motion_doc` | `corridor_arbitrage` | `bilingual_review` | `edge` / `ja-JP-KeitaNeural` | `True / True` (telop) | `False` | `kenh-map-keizai-jp` |
 | `conflict_osint` | standby | `vi` | `documentary_broll` | `telegram_osint` | `auto` | `vieneu` / `Thiện Minh` | `False / False` | `True` | *(router chung)* |
 | `conflict_osint_jp` | standby | `ja` | `documentary_broll` | `telegram_osint` | `bilingual_review` | `edge` / `ja-JP-KeitaNeural` | `True / True` (telop) | `False` | *(router chung)* |

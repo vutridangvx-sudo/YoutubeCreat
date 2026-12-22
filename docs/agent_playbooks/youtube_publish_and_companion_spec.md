@@ -92,19 +92,40 @@ Tự động kiểm định qua [`src/youtube_metadata.py`](../../src/youtube_me
 
 ---
 
-## 6. Chuẩn Kết Bài 2 Nhịp Cho Video Dài `16:9` (`10–15s` Cuối, End-Screen Safe)
+## 6. Chuẩn Kết Bài 2 Nhịp & Nút Đăng Ký Nổi Cho Video Dài `16:9` (`10–15s` Cuối, End-Screen Safe)
 
-Áp dụng cho nhóm kênh Phân tích / Kinh tế / Bản đồ / Tài chính / Công nghệ (`goc_nhin_vu`, `hokai_keizai_jp`, `map_keizai_jp`, `mapa_ekonomii_pl`, `rozsadny_portfel_pl`, `klartext_kasse_de`, `tech_decode`, `conflict_osint`, `conflict_osint_jp`):
+Áp dụng cho nhóm kênh Phân tích / Kinh tế / Bản đồ / Tài chính / Công nghệ (`goc_nhin_vu`, `hokai_keizai_jp`, `map_keizai_jp`, `doboku_shikumi_jp`, `mapa_ekonomii_pl`, `rozsadny_portfel_pl`, `klartext_kasse_de`, `tech_decode`, `conflict_osint`, `conflict_osint_jp`, `otonano_tomoshibi_jp`):
 
 1. **Nhịp 1 — Câu hỏi chốt / Thước đo tranh luận** (hoặc chi tiết chốt thực địa với kênh OSINT/kỹ thuật): Đặt **trước** lời cảm ơn để giữ tương tác đến giây cuối.
-2. **Nhịp 2 — Mời bình luận / Yêu cầu chủ đề + Lời cảm ơn ngắn gọn (`4–5 giây cuối cùng`):** Tránh đặt lời cảm ơn dài trước câu hỏi làm rơi AVD, tránh văn mẫu xin Like/Subscribe/chuông thông báo:
-   - **Thị trường Việt Nam (`vi` — `goc_nhin_vu` xưng *tôi – bạn*):** *"Nếu bạn có bình luận hay yêu cầu chủ đề nào muốn tôi phân tích tiếp, hãy để lại dưới phần bình luận. Cảm ơn bạn đã theo dõi."*
-   - **Thị trường Nhật Bản (`ja` — `hokai_keizai_jp`, `map_keizai_jp`, `conflict_osint_jp` chuẩn `です・ます調`):** *"ご意見や取り上げてほしいテーマのリクエストがあれば、ぜひコメント欄でお知らせください。ご視聴ありがとうございました。"*
-   - **Thị trường Ba Lan (`pl` — `mapa_ekonomii_pl`, `rozsadny_portfel_pl`):** *"Jeśli macie komentarze lub propozycje kolejnych tematów, zostawcie je w komentarzu. Dziękuję za oglądanie."*
-   - **Thị trường Đức/DACH (`de` — `klartext_kasse_de` ngôi *Du-Form*):** *"Wenn du Gedanken oder Themenwünsche für kommende Analysen hast, schreib sie gern in die Kommentare. Danke fürs Zuschauen."*
+2. **Nhịp 2 — Cảm ơn + Nhắc bấm Thích gắn giá trị lưu trữ + Mời bình luận & Đăng ký kênh (`5–8 giây cuối cùng`):** Ngắn gọn, điềm tĩnh, lịch sự đúng văn phong kênh (tuyệt đối tránh văn mẫu cầu xin bấm chuông / spam *"like share ấn chuông"*), gắn nút `Like` (`高評価` / `łapka w górę` / `Daumen hoch`) với lợi ích lưu lại bảng tính/dữ kiện để xem lại khi cần:
+   - **Thị trường Việt Nam (`vi` — `goc_nhin_vu` xưng *tôi – bạn*):** *"Nếu bảng tính và góc nhìn này hữu ích để đối chiếu lại khi cần, bạn hãy bấm thích video, để lại bình luận bên dưới và đăng ký kênh để không bỏ lỡ các tập sau. Cảm ơn bạn đã theo dõi."*
+   - **Thị trường Nhật Bản (`ja` — `hokai_keizai_jp`, `map_keizai_jp`, `doboku_shikumi_jp`, `conflict_osint_jp` chuẩn `です・ます調`):** *"今回の試算や構造整理が参考になりましたら、後で見返せるよう高評価とチャンネル登録もよろしくお願いします。ご意見や取り上げてほしいテーマがあれば、ぜひコメント欄でお知らせください。ご視聴ありがとうございました。"*
+   - **Thị trường Ba Lan (`pl` — `mapa_ekonomii_pl`, `rozsadny_portfel_pl`):** *"Jeśli te wyliczenia pomogą Wam sprawdzić własne rachunki, zostawcie łapkę w górę, napiszcie swoją opinię w komentarzu i zasubskrybujcie kanał, aby nie przegapić kolejnych odcinków. Dziękuję za oglądanie."*
+   - **Thị trường Đức/DACH (`de` — `klartext_kasse_de` ngôi *Du-Form*):** *"Wenn dir diese Rechnung beim Prüfen deiner eigenen Unterlagen hilft, lass gern einen Daumen hoch da, schreib deine Gedanken in die Kommentare und abonniere den Kanal. Danke fürs Zuschauen."*
 3. **Miễn chèn vào giọng đọc (`voiceover`):**
-   - **Video Ngắn (`short_9x16`):** Không thêm lời cảm ơn hay kêu gọi vào cuối voiceover để giữ vòng lặp `AVP > 70%` (chỉ đặt ở `pinned_comment`).
-   - **Kênh Nghe ngủ / Vũ trụ sâu (`kosmos_nauka_pl`, `kosmos_wissen_de`):** Giữ kết trầm lắng yên tĩnh, không kêu gọi bình luận bằng giọng đọc (chỉ đặt trong `pinned_comment` / `video_description`).
+   - **Video Ngắn (`short_9x16`):** Không thêm lời cảm ơn hay kêu gọi đăng ký dài vào cuối voiceover để giữ vòng lặp `AVP > 70%` (chỉ đặt ở `pinned_comment`).
+   - **Kênh Nghe ngủ / Vũ trụ sâu (`kosmos_nauka_pl`, `kosmos_wissen_de`):** Giữ kết trầm lắng yên tĩnh, không kêu gọi bình luận/đăng ký bằng giọng đọc (chỉ đặt trong `pinned_comment` / `video_description`).
+4. **Nút Đăng Ký Nổi Ở Góc Video (`subscribe_corner_badge` — [`src/subscribe_badge.py`](../../src/subscribe_badge.py)):**
+   - **Mặc định bật** trên mọi video dài `16:9` (tự động tắt trên `short_9x16` và kênh nghe ngủ `kosmos_nauka_pl`, `kosmos_wissen_de` / `audio_first_ambient`).
+   - **Huy hiệu Logo Kênh Nổi Bật:** Dùng trực tiếp **logo tròn `assets/<channel_id>/logo_avatar_1x1.png`** phóng nét tâm (`logo_zoom: 1.25`), đóng vòng viền sáng tương phản cao (`accent_color` vàng/lam của kênh) + chấm tròn `+` Đỏ Đất `#C84B31` ở mép dưới-phải huy hiệu + viên thuốc kính mờ tối (`rgba(13, 18, 26, 0.91)`) kèm nhãn bản địa hóa (`Đăng ký` / `チャンネル登録` / `Subskrybuj` / `Abonnieren` / `Subscribe`).
+   - **Đồng bộ YouTube Studio Branding Watermark (`150×150` PNG):** Mỗi kênh có sẵn `assets/<channel_id>/watermark_150x150.png` và đẩy thẳng lên YouTube API qua `python src/youtube_publisher.py set-watermark --all-oauth` (hoặc `--channel <id>`).
+   - **Tùy chỉnh trong `config/channels/<id>.json` (`visual_and_editing_rules.subscribe_corner_badge`) hoặc `script_plan.json` (`subscribe_corner_badge`):**
+     ```json
+     "subscribe_corner_badge": {
+       "enabled": true,
+       "enabled_short": false,
+       "corner": "bottom_right",
+       "display_mode": "always",
+       "logo_path": "assets/<channel_id>/logo_avatar_1x1.png",
+       "watermark_path": "assets/<channel_id>/watermark_150x150.png",
+       "accent_color": "#F59E0B",
+       "logo_zoom": 1.25,
+       "opacity": 0.92,
+       "margin_x": 36,
+       "margin_y": 32
+     }
+     ```
+     Hỗ trợ `corner`: `bottom_right` | `bottom_left` | `top_left` | `top_right`; `display_mode`: `always` (hiện xuyên suốt) | `periodic` (nhắc lại theo chu kỳ đầu/giữa/cuối) | `outro` (chỉ hiện `18s` cuối).
 
 ---
 

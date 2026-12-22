@@ -129,6 +129,16 @@ class TestYouTubePublisherSafety(unittest.TestCase):
         )
         self.assertGreaterEqual(len(cp_errs), 2)
 
+        # Two kickers pasted together (with a trailing tag) still block; a lone trailing genre tag does not.
+        merged = lag.detect_copy_paste_artifacts(
+            "title_options[1]", "【スカッとする話】社長がクビ宣告【感動する話】職人が去った結果【朗読】", is_title=True
+        )
+        self.assertTrue(any("【...】" in e for e in merged))
+        story = lag.detect_copy_paste_artifacts(
+            "title_options[1]", "【スカッとする話】二代目社長「今日でクビw」→静かに去った翌週【朗読】", is_title=True
+        )
+        self.assertFalse(any("【...】" in e for e in story))
+
     def test_catches_wrong_thumbnail_aspect_ratio_and_over_2mb(self) -> None:
         # Vertical 1080x1920 image attached to a 16:9 long video MUST BLOCK!
         vert_thumb = self.ep_dir / "thumbnail_wrong_vertical.png"
@@ -261,6 +271,9 @@ class TestYouTubePublisherSafety(unittest.TestCase):
     def test_bridge_server_channels_audit_and_studio_uc_interlock(self) -> None:
         with patch.object(yp, "RUNS_DIR", self.tmp_path / "runs"), patch.object(
             yp, "mark_run_published", return_value={"updated": True}
+        ), patch(
+            "src.comment_hub.translate_text_Between_langs",
+            side_effect=lambda txt, **kw: f"[VI] {txt}",
         ):
             srv = yp.create_publish_hub_server(host="127.0.0.1", port=0, db_path=self.db_path)
             port = srv.server_address[1]
@@ -370,6 +383,188 @@ class TestYouTubePublisherSafety(unittest.TestCase):
         spam = chub.classify_viewer_comment("Contact me on WhatsApp for 500% crypto USDT returns https://scam.io")
         self.assertEqual(spam["intent_category"], "spam_or_toxic")
         self.assertFalse(spam["needs_reply"])
+
+    def test_check_live_channel_duplicates_detects_title_and_slot_collisions(self) -> None:
+        import json as _json
+        import httpx
+
+        def _handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if "/channels" in url:
+                return httpx.Response(
+                    200,
+                    json={"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UUtest123"}}}]},
+                )
+            if "/playlistItems" in url:
+                return httpx.Response(
+                    200,
+                    json={
+                        "items": [
+                            {"contentDetails": {"videoId": "vid_dup_title"}},
+                            {"contentDetails": {"videoId": "vid_dup_slot"}},
+                            {"contentDetails": {"videoId": "vid_deleted"}},
+                        ]
+                    },
+                )
+            if "/videos" in url:
+                return httpx.Response(
+                    200,
+                    json={
+                        "items": [
+                            {
+                                "id": "vid_dup_title",
+                                "snippet": {"title": "【スカッと朗読】桜組子の名工"},
+                                "status": {"privacyStatus": "private", "uploadStatus": "processed"},
+                            },
+                            {
+                                "id": "vid_dup_slot",
+                                "snippet": {"title": "別の物語"},
+                                "status": {
+                                    "privacyStatus": "private",
+                                    "uploadStatus": "processed",
+                                    "publishAt": "2026-12-19T10:30:00Z",
+                                },
+                            },
+                            {
+                                "id": "vid_deleted",
+                                "snippet": {"title": "削除済みタイトル"},
+                                "status": {"privacyStatus": "private", "uploadStatus": "deleted"},
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(404)
+
+        with httpx.Client(transport=httpx.MockTransport(_handler)) as client:
+            by_title = yp.check_live_channel_duplicates(
+                client, "tok", target_title="【スカッと朗読】桜組子の名工"
+            )
+            self.assertEqual(len(by_title), 1)
+            self.assertEqual(by_title[0]["reason"], "duplicate_title")
+            self.assertEqual(by_title[0]["video_id"], "vid_dup_title")
+
+            by_slot = yp.check_live_channel_duplicates(
+                client,
+                "tok",
+                target_title="全く新しい物語",
+                target_publish_at="2026-12-19T10:32:00Z",
+            )
+            self.assertEqual(len(by_slot), 1)
+            self.assertEqual(by_slot[0]["reason"], "duplicate_publish_slot")
+            self.assertEqual(by_slot[0]["video_id"], "vid_dup_slot")
+
+            no_dup = yp.check_live_channel_duplicates(
+                client,
+                "tok",
+                target_title="削除済みタイトル",
+                target_publish_at="2026-12-21T10:30:00Z",
+            )
+            self.assertEqual(no_dup, [])
+
+    def test_verify_and_fix_live_video_language_patches_en_us_to_ja(self) -> None:
+        import json as _json
+        import httpx
+
+        put_bodies: list[dict] = []
+
+        def _handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "GET":
+                vid = request.url.params.get("id", "")
+                audio = "en-US" if vid == "vid_bad" else "ja-JP"
+                return httpx.Response(
+                    200,
+                    json={
+                        "items": [
+                            {
+                                "id": vid,
+                                "snippet": {
+                                    "title": "テスト朗読",
+                                    "description": "本文",
+                                    "tags": ["朗読"],
+                                    "categoryId": "24",
+                                    "defaultLanguage": "ja",
+                                    "defaultAudioLanguage": audio,
+                                },
+                            }
+                        ]
+                    },
+                )
+            if request.method == "PUT":
+                body = _json.loads(request.content.decode("utf-8"))
+                put_bodies.append(body)
+                return httpx.Response(200, json=body)
+            return httpx.Response(405)
+
+        with httpx.Client(transport=httpx.MockTransport(_handler)) as client:
+            res_fix = yp.verify_and_fix_live_video_language(client, "tok", "vid_bad", "ja")
+            self.assertTrue(res_fix["checked"])
+            self.assertTrue(res_fix["fixed"])
+            self.assertEqual(res_fix["defaultAudioLanguage"], "ja")
+            self.assertEqual(len(put_bodies), 1)
+            self.assertEqual(put_bodies[0]["snippet"]["defaultAudioLanguage"], "ja")
+            self.assertEqual(put_bodies[0]["snippet"]["tags"], ["朗読"])
+
+            res_ok = yp.verify_and_fix_live_video_language(client, "tok", "vid_ok", "ja")
+            self.assertTrue(res_ok["checked"])
+            self.assertFalse(res_ok["fixed"])
+            self.assertEqual(len(put_bodies), 1)
+
+    def test_cdp_upload_progress_does_not_exit_at_4_percent(self) -> None:
+        from studio_cdp_uploader import _is_upload_progress_text_complete
+
+        # False-positive strings that previously aborted 890 MB uploads at 4%
+        self.assertFalse(_is_upload_progress_text_complete("Đang tải lên 4% • Còn 3 phút để hoàn tất"))
+        self.assertFalse(_is_upload_progress_text_complete("Đã tải được 4%"))
+        self.assertFalse(_is_upload_progress_text_complete("Uploading 12% ... Processing will begin shortly"))
+        self.assertFalse(_is_upload_progress_text_complete("Đang tải video lên 88% • Sẽ bắt đầu xử lý ngay sau đó"))
+        self.assertFalse(_is_upload_progress_text_complete("Đã tải lên 100%", dom_uploading=True))
+
+        # True completion strings once byte transfer reaches 100% / Processing / Checks
+        self.assertTrue(_is_upload_progress_text_complete("Đã tải lên 100%"))
+        self.assertTrue(_is_upload_progress_text_complete("Đang xử lý video"))
+        self.assertTrue(_is_upload_progress_text_complete("Kiểm tra xong. Không phát hiện vấn đề nào"))
+        self.assertTrue(_is_upload_progress_text_complete("Checks complete. No issues found."))
+        self.assertTrue(_is_upload_progress_text_complete("処理中（HD）"))
+
+    def test_blocks_gt_15m_upload_when_channel_phone_unverified(self) -> None:
+        def _handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "id": "UCfY_NYLsMLDUM1u-oz9sl4Q",
+                            "snippet": {"title": "大人の灯り", "customUrl": "@otonanotomoshibijp"},
+                            "status": {"longUploadsStatus": "eligible"},
+                        }
+                    ]
+                },
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(_handler)) as client:
+            live_yt = yp._fetch_authenticated_yt_channel(client, "tok")
+        self.assertEqual(live_yt["long_uploads_status"], "eligible")
+
+        with self.assertRaises(yp.ChannelFeatureVerificationRequiredError):
+            yp.assert_channel_long_upload_capable(live_yt, 1847.9)
+
+        # Videos <= 15 minutes or channels with longUploadsStatus == 'allowed' must pass
+        yp.assert_channel_long_upload_capable(live_yt, 604.0)
+        yp.assert_channel_long_upload_capable({**live_yt, "long_uploads_status": "allowed"}, 1847.9)
+
+    def test_reconcile_live_detects_tos_removed_unverified_long_video(self) -> None:
+        import subprocess
+        import engagement_copilot as ec
+
+        fake_proc = subprocess.CompletedProcess(
+            args=["yt-dlp"],
+            returncode=1,
+            stdout="",
+            stderr="ERROR: [youtube] MpUexeCC2yE: This video has been removed for violating YouTube's Terms of Service\n",
+        )
+        with patch("subprocess.run", return_value=fake_proc):
+            res = ec._probe_youtube_video_live("MpUexeCC2yE", ytdlp_exe="yt-dlp")
+        self.assertEqual(res["live_state"], "removed_or_deleted")
 
 
 if __name__ == "__main__":

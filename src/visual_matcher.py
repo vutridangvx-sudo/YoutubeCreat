@@ -346,16 +346,28 @@ BILINGUAL_VISUAL_CONCEPTS: list[dict[str, Any]] = [
     },
 ]
 
-# Concrete subjects that shouldn't be substituted solely with generic city drone/skyline shots
+# Concrete subjects that shouldn't be substituted solely with generic city drone/skyline shots (multi-market VI/JA/PL/DE/EN)
 CONCRETE_OBJECT_TRIGGERS = (
+    # Vietnamese
     "con ốc vít", "ốc vít", "lớp học", "học sinh", "tàu điện metro", "tuyến metro",
     "mâm cơm", "cầm đũa", "đôi đũa", "phòng sạch", "đúc chip", "dây chuyền lắp ráp",
     "nhà máy ô tô", "nghị trường quốc hội", "bệnh viện", "sân bay",
+    "hóa đơn điện", "cửa hàng tiện lợi", "siêu thị", "bảng lương", "hợp đồng vay",
+    # Japanese (household finance, retail, convenience stores, factories)
+    "コンビニ", "冷凍弁当", "とれたて弁当", "レジ", "電子マネー", "請求書", "明細書",
+    "通帳", "住宅ローン", "修繕積立金", "洗濯機", "冷蔵庫", "スーパー", "値札",
+    # Polish (household utility bills, appliances, grocery receipts)
+    "faktura", "rachunek za prąd", "opłata handlowa", "licznik", "paragon",
+    "pralka", "lodówka", "przy kasie",
+    # German (DACH household & retail traps)
+    "stromrechnung", "kassenbon", "supermarkt", "waschmaschine", "kühlschrank", "mietvertrag",
 )
 
 GENERIC_AERIAL_MARKERS = (
     "flycam", "drone", "skyline", "đường chân trời", "toàn cảnh", "không ảnh",
     "from above", "aerial", "cityscape", "đại lộ",
+    "空撮", "ドローン", "夜景空撮", "ビル群空撮",
+    "lot z drona", "panorama miasta", "luftaufnahme", "drohnenaufnahme",
 )
 
 AUTO_EV_BRAND_TOKENS: dict[str, tuple[str, ...]] = {
@@ -423,6 +435,28 @@ _MODERN_VISUAL_HINTS = (
 
 def _load_pil_font(size: int, bold: bool = False, text: str = "") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     project_fonts = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+    if text and re.search(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]", text):
+        ko_candidates = (
+            [
+                str(project_fonts / "NotoSansKR-Bold.ttf"),
+                r"C:\Windows\Fonts\malgunbd.ttf",
+                r"C:\Windows\Fonts\malgun.ttf",
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+            ]
+            if bold
+            else [
+                str(project_fonts / "NotoSansKR-Regular.ttf"),
+                r"C:\Windows\Fonts\malgun.ttf",
+                r"C:\Windows\Fonts\malgunbd.ttf",
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            ]
+        )
+        for fp in ko_candidates:
+            if Path(fp).exists():
+                try:
+                    return ImageFont.truetype(fp, size=size)
+                except Exception:
+                    continue
     if text and _CJK_RE.search(text):
         cjk_candidates = (
             [
@@ -1059,6 +1093,307 @@ def validate_blind_qa_verdict(
     }
 
 
+_HTML_FILE_IMG_RE = re.compile(r"file:///[^\s\"'()<>]+?\.(?:jpg|jpeg|png|webp)", re.IGNORECASE)
+_HTML_DATA_IMG_RE = re.compile(r"data:image/[a-zA-Z0-9+.\-]+;base64,([A-Za-z0-9+/=]{64,260})")
+
+
+def _extract_shot_still_and_template(
+    sh: dict[str, Any],
+    src_dir: Path | None,
+    mf: dict[str, Any],
+) -> tuple[set[str], str]:
+    """
+    Returns `(underlying_image_keys, template_name)` for a shot so Short anti-repetition guard
+    can catch duplicate embedded background photos and overused schematic templates.
+    """
+    photo_keys: set[str] = set()
+    b64_keys: set[str] = set()
+    template_name = str(mf.get("template") or "").strip().casefold()
+
+    def _add_path_val(val: Any) -> None:
+        if isinstance(val, str) and val.strip():
+            s = val.strip()
+            if s.startswith("data:image/"):
+                m_b = _HTML_DATA_IMG_RE.search(s)
+                if m_b:
+                    h = hashlib.sha256(m_b.group(1).encode("ascii", errors="ignore")).hexdigest()[:16]
+                    b64_keys.add(f"b64:{h}")
+            else:
+                clean_s = s.split("?")[0]
+                if clean_s.lower().startswith("file:///"):
+                    clean_s = clean_s[8:]
+                p_obj = Path(clean_s)
+                name = p_obj.name.casefold()
+                if re.search(r"\.(?:jpg|jpeg|png|webp)$", name):
+                    if p_obj.exists() and p_obj.is_file():
+                        try:
+                            digest = hashlib.sha256(p_obj.read_bytes()).hexdigest()[:16]
+                            photo_keys.add(f"photo_sha:{digest}({p_obj.parent.name}/{name})")
+                            return
+                        except Exception:
+                            pass
+                    if name in ("photo.jpg", "photo.jpeg", "photo.png", "photo.webp", "image.jpg", "image.png") and p_obj.parent.name:
+                        photo_keys.add(f"photo:{p_obj.parent.name.casefold()}/{name}")
+                    else:
+                        photo_keys.add(f"photo:{name}")
+        elif isinstance(val, dict):
+            for k in ("local_path", "image_path", "path", "source_id", "url"):
+                v = val.get(k)
+                if isinstance(v, str) and v.strip():
+                    if k == "source_id":
+                        photo_keys.add(f"photo_id:{v.strip().casefold()}")
+                    else:
+                        _add_path_val(v)
+                    break
+
+    _add_path_val(sh.get("source_image_path"))
+    for mk in ("embedded_photo", "image_path", "source_image", "bg_image", "photo_path"):
+        _add_path_val(mf.get(mk))
+
+    if src_dir is not None and src_dir.exists():
+        pr_p = src_dir / "props.json"
+        if pr_p.exists():
+            try:
+                pr = json.loads(pr_p.read_text(encoding="utf-8"))
+                if isinstance(pr, dict):
+                    if not template_name and pr.get("template"):
+                        template_name = str(pr.get("template")).strip().casefold()
+                    for pk in ("image_path", "bg_image", "photo_path", "source_image"):
+                        _add_path_val(pr.get(pk))
+                    inner = pr.get("props")
+                    if isinstance(inner, dict):
+                        if not template_name and inner.get("template"):
+                            template_name = str(inner.get("template")).strip().casefold()
+                        for pk in ("image_path", "bg_image", "photo_path", "source_image"):
+                            _add_path_val(inner.get(pk))
+            except Exception:
+                pass
+
+        ch_p = src_dir / "composition.html"
+        if ch_p.exists():
+            try:
+                html_txt = ch_p.read_text(encoding="utf-8", errors="ignore")
+                for m_f in _HTML_FILE_IMG_RE.findall(html_txt):
+                    _add_path_val(m_f)
+                for m_d in _HTML_DATA_IMG_RE.findall(html_txt):
+                    h = hashlib.sha256(m_d.encode("ascii", errors="ignore")).hexdigest()[:16]
+                    b64_keys.add(f"b64:{h}")
+                if not template_name:
+                    html_low = html_txt[:12000].casefold()
+                    if "material_cutaway" in html_low or "cutaway-slab" in html_low:
+                        template_name = "material_cutaway"
+                    elif "hatsumei_short_punch" in html_low:
+                        template_name = "hatsumei_short_punch"
+                    elif "hatsumei_archival_story" in html_low:
+                        template_name = "hatsumei_archival_story"
+            except Exception:
+                pass
+
+    return (photo_keys if photo_keys else b64_keys), template_name
+
+
+def _inspect_short_frame_signature(src_dir: Path | None) -> tuple[bool, np.ndarray | None, float]:
+    """
+    Inspects the midpoint `shot_grid/ts_*.jpg` frame of a generated Short clip to determine:
+      - `is_light_paper`: True when >=48% of the frame is bright low-saturation off-white paper (`#F7F5F0` / `#FFFFFF`).
+      - `upper_dhash`: 64-bit horizontal gradient dHash of the upper background band (`y=0.06..0.42`).
+      - `upper_gx`: Mean horizontal pixel gradient in that upper band (filters out flat gradient headers).
+    """
+    if src_dir is None or not src_dir.exists():
+        return False, None, 0.0
+    sg = src_dir / "shot_grid"
+    if not sg.exists():
+        return False, None, 0.0
+    jpgs = sorted(sg.glob("ts_*.jpg"))
+    if not jpgs:
+        return False, None, 0.0
+    fp = jpgs[len(jpgs) // 2]
+    try:
+        with Image.open(fp) as im:
+            rgb_small = np.asarray(im.convert("RGB").resize((64, 114), Image.Resampling.BILINEAR), dtype=np.float32)
+            bright = (rgb_small[:, :, 0] > 212) & (rgb_small[:, :, 1] > 210) & (rgb_small[:, :, 2] > 202)
+            low_sat = (np.max(rgb_small, axis=2) - np.min(rgb_small, axis=2)) < 25
+            is_light = float(np.mean(bright & low_sat)) >= 0.48
+
+            g = im.convert("L")
+            w, h = g.size
+            crop = g.crop((int(w * 0.08), int(h * 0.06), int(w * 0.92), int(h * 0.42)))
+            arr_full = np.asarray(crop, dtype=np.float32)
+            gx = float(np.mean(np.abs(np.diff(arr_full, axis=1))))
+            r = np.asarray(crop.resize((9, 8), Image.Resampling.BILINEAR), dtype=np.float32)
+            bits = (r[:, 1:] > r[:, :-1]).flatten()
+            return is_light, bits, gx
+    except Exception:
+        return False, None, 0.0
+
+
+def audit_short_visual_anti_repetition(
+    plan: dict[str, Any],
+    *,
+    manifest_cache: dict[str, dict[str, Any]] | None = None,
+    aba_pingpong_events: list[str] | None = None,
+) -> dict[str, Any]:
+    """
+    Deterministic Zero-Repetition Visual Guard for `short_9x16`:
+      1. Blocks slicing/reusing any generated graphic/card clip (`generated_*`) across >1 shot.
+      2. Blocks A->B->A ping-pong and excessive/close-range reuse of real B-roll in Shorts.
+      3. Blocks reusing any underlying still image (`source_image_path`, `props.json`, `manifest.json`, `composition.html`) >1 time.
+      4. Blocks template stamp-out (`material_cutaway` >1, any single card template >4, consecutive light-paper schematics >=2, or light-paper saturation >28%).
+      5. Blocks baked-in duplicate background photos across generated cards via upper-band perceptual dHash.
+    """
+    from project_isolation import is_trusted_generated_manifest
+
+    violations: list[str] = []
+    warnings: list[str] = []
+    mf_map = manifest_cache if manifest_cache is not None else {}
+
+    gen_clip_shots: dict[str, list[str]] = {}
+    broll_clip_shots: dict[str, list[tuple[int, str, float, float]]] = {}
+    still_image_shots: dict[str, list[str]] = {}
+    template_counts: dict[str, list[str]] = {}
+    light_card_flags: list[tuple[int, str, bool]] = []
+    perceptual_bg_records: list[tuple[int, str, str, np.ndarray, float]] = []
+
+    g_idx = 0
+    for s_idx, sc in enumerate(plan.get("scenes") or [], 1):
+        sid = str(sc.get("scene_id") or f"scene_{s_idx:02d}")
+        for sh_idx, sh in enumerate(sc.get("shots") or [], 1):
+            g_idx += 1
+            shot_ref = f"{sid}#{sh_idx}(G{g_idx:02d})"
+            svp = str(sh.get("source_video_path") or "").strip()
+            src_dir = Path(svp).parent if svp else None
+            src_name = src_dir.name if src_dir else f"inline_{g_idx:02d}"
+            mf = mf_map.get(svp) if svp in mf_map else _read_source_manifest(svp)
+            src_type = str(mf.get("source_type") or "").strip().lower()
+            is_self_gen = (
+                bool(src_type.startswith("generated_") and is_trusted_generated_manifest(mf)[0])
+                or (not svp and isinstance(sh.get("remotion"), dict))
+            )
+
+            if svp:
+                norm_svp = str(Path(svp).resolve()).casefold() if Path(svp).exists() else svp.casefold()
+                if is_self_gen:
+                    gen_clip_shots.setdefault(src_name, []).append(shot_ref)
+                else:
+                    st_f = float(sh.get("start", 0.0))
+                    en_f = float(sh.get("end", st_f))
+                    broll_clip_shots.setdefault(norm_svp, []).append((g_idx, f"{shot_ref}:{src_name}", st_f, en_f))
+
+            img_keys, tpl_name = _extract_shot_still_and_template(sh, src_dir, mf)
+            for ik in img_keys:
+                still_image_shots.setdefault(ik, []).append(shot_ref)
+            if tpl_name:
+                template_counts.setdefault(tpl_name, []).append(shot_ref)
+
+            is_light = tpl_name in ("material_cutaway", "flow_2d", "layer_stack")
+            dhash_bits: np.ndarray | None = None
+            upper_gx = 0.0
+            if is_self_gen and src_dir is not None:
+                fr_light, dhash_bits, upper_gx = _inspect_short_frame_signature(src_dir)
+                is_light = is_light or fr_light
+                if not is_light and dhash_bits is not None and upper_gx >= 3.6:
+                    perceptual_bg_records.append((g_idx, shot_ref, src_name, dhash_bits, upper_gx))
+            light_card_flags.append((g_idx, shot_ref, is_light))
+
+    total_shots = g_idx
+
+    # 1. Block multi-sliced generated graphic/card clips in Shorts
+    for g_name, refs in gen_clip_shots.items():
+        if len(refs) > 1:
+            violations.append(
+                f"LẶP ĐỒ HỌA SHORT (`SHORT_GEN_CLIP_REUSE`): Clip đồ họa '{g_name}' bị cắt lặp lại {len(refs)} lần tại {refs}. "
+                f"Trong Short 9:16, mỗi shot đồ họa phải là 1 sơ đồ/chuyển động riêng biệt (tối đa 1 shot/clip đồ họa)!"
+            )
+
+    # 2. Block A->B->A ping-pong & over-sliced real B-roll in Shorts
+    if aba_pingpong_events:
+        violations.append(
+            f"NHẢY CẢNH BÓNG BÀN TRONG SHORT (`SHORT_ABA_PINGPONG`): Phát hiện đổi qua lại A->B->A giữa cùng nguồn video ({'; '.join(aba_pingpong_events[:3])}). "
+            f"Hãy dùng mỗi shot 1 nguồn/góc máy độc lập!"
+        )
+    for _, b_recs in broll_clip_shots.items():
+        if len(b_recs) > 2:
+            b_label = b_recs[0][1].split(":")[-1]
+            violations.append(
+                f"LẶP NGUỒN B-ROLL QUÁ 2 LẦN TRONG SHORT (`SHORT_BROLL_REUSE`): Nguồn '{b_label}' xuất hiện {len(b_recs)} lần "
+                f"({[r[1].split(':')[0] for r in b_recs]}). Short 9:16 tối đa 2 cảnh hoàn toàn khác nhau từ 1 video dài (khuyến nghị 1 shot/nguồn)!"
+            )
+        elif len(b_recs) == 2:
+            (idx_a, ref_a, st_a, en_a), (idx_b, ref_b, st_b, en_b) = b_recs
+            mid_gap = abs(((st_a + en_a) / 2.0) - ((st_b + en_b) / 2.0))
+            if abs(idx_b - idx_a) < 3 or mid_gap < 10.0:
+                violations.append(
+                    f"LẶP GÓC QUAY B-ROLL GẦN NHAU TRONG SHORT (`SHORT_BROLL_CLOSE_REUSE`): '{ref_a}' [{st_a:.1f}-{en_a:.1f}s] và '{ref_b}' [{st_b:.1f}-{en_b:.1f}s] "
+                    f"cách nhau chỉ {abs(idx_b - idx_a)} shot / {mid_gap:.1f}s trong video gốc. Phải cách >=3 shot và >=10s sang cảnh quay khác hẳn (hoặc đổi nguồn mới)!"
+                )
+
+    # 3. Block underlying still-image reuse across multiple shots in a Short
+    for ik, refs in still_image_shots.items():
+        if len(refs) > 1:
+            violations.append(
+                f"TÁI SỬ DỤNG ẢNH TĨNH TRONG SHORT (`SHORT_STILL_IMAGE_REUSE`): Ảnh nền '{ik}' bị lặp lại {len(refs)} lần tại {refs}. "
+                f"Mỗi ảnh tư liệu/ảnh nền trong Short 9:16 chỉ được xuất hiện ĐÚNG 1 LẦN!"
+            )
+
+    # 4. Block template monotony & consecutive light-paper schematic cards
+    if total_shots >= 8:
+        cutaway_refs = template_counts.get("material_cutaway") or []
+        if len(cutaway_refs) > 1:
+            violations.append(
+                f"LẶP KHUNG CẮT LỚP 3 TẤM (`SHORT_TEMPLATE_MONOTONY`): Template 'material_cutaway' bị dùng {len(cutaway_refs)} lần tại {cutaway_refs} (tối đa 1 lần/Short). "
+                f"Hãy vẽ sơ đồ SVG vật lý chuyên biệt theo đúng cơ chế thật hoặc dùng B-roll quay thật!"
+            )
+        for tpl, refs in template_counts.items():
+            if tpl not in ("material_cutaway", "fullbleed_archival_plate") and len(refs) > 4:
+                violations.append(
+                    f"LẠM DỤNG 1 MẪU CARD ĐỒ HỌA (`SHORT_TEMPLATE_MONOTONY`): Template '{tpl}' lặp lại {len(refs)}/{total_shots} shot tại {refs} (tối đa 4 lần/Short). "
+                    f"Hãy xen kẽ B-roll chuyển động thật, ảnh tư liệu toàn khung và sơ đồ kỹ thuật riêng!"
+                )
+
+        light_refs = [ref for _, ref, fl in light_card_flags if fl]
+        max_light = max(5, int(math.ceil(total_shots * 0.28)))
+        if len(light_refs) > max_light:
+            violations.append(
+                f"QUÁ NHIỀU SƠ ĐỒ NỀN SÁNG GIỐNG SLIDE (`SHORT_LIGHT_CARD_SATURATION`): Có {len(light_refs)}/{total_shots} shot nền giấy sáng ({light_refs}, vượt trần {max_light}). "
+                f"Hãy tăng tỷ lệ B-roll quay thật và ảnh tư liệu đa chất liệu!"
+            )
+        for idx_l in range(1, len(light_card_flags)):
+            if light_card_flags[idx_l - 1][2] and light_card_flags[idx_l][2]:
+                violations.append(
+                    f"HAI SƠ ĐỒ NỀN SÁNG ĐỨNG LIỀN NHAU (`SHORT_CONSECUTIVE_LIGHT_CARDS`): {light_card_flags[idx_l - 1][1]} và {light_card_flags[idx_l][1]} "
+                    f"đều là card đồ họa nền sáng liên tiếp gây cảm giác lặp slide. Bắt buộc xen cảnh quay thật hoặc tư liệu đậm màu ở giữa!"
+                )
+
+    # 5. Perceptual upper-band duplicate background photo detector across generated cards
+    seen_bg_pairs: int = 0
+    for i_p in range(len(perceptual_bg_records)):
+        g_a, ref_a, name_a, bits_a, _ = perceptual_bg_records[i_p]
+        for j_p in range(i_p + 1, len(perceptual_bg_records)):
+            g_b, ref_b, name_b, bits_b, _ = perceptual_bg_records[j_p]
+            if name_a == name_b:
+                continue  # already caught by Check 1 (`SHORT_GEN_CLIP_REUSE`)
+            hamming = int(np.sum(bits_a != bits_b))
+            if hamming <= 8:
+                seen_bg_pairs += 1
+                if seen_bg_pairs <= 4:
+                    violations.append(
+                        f"TRÙNG ẢNH NỀN ĐỒ HỌA PHÁT HIỆN QUA THỊ GIÁC (`SHORT_PERCEPTUAL_BG_REUSE`): "
+                        f"{ref_a} ('{name_a}') và {ref_b} ('{name_b}') có vùng ảnh nền trùng khớp (dHash dist={hamming}/64 <= 8). "
+                        f"Cấm dùng chung 1 bức ảnh nền cho nhiều card chữ khác nhau trong Short!"
+                    )
+
+    return {
+        "passed": len(violations) == 0,
+        "violations": violations,
+        "warnings": warnings,
+        "generated_clip_counts": {k: len(v) for k, v in gen_clip_shots.items()},
+        "still_image_counts": {k: len(v) for k, v in still_image_shots.items()},
+        "template_counts": {k: len(v) for k, v in template_counts.items()},
+        "light_paper_cards_count": sum(1 for _, _, fl in light_card_flags if fl),
+        "perceptual_bg_collisions": seen_bg_pairs,
+    }
+
+
 def audit_scenes_semantic_alignment(
     plan: dict[str, Any],
     require_scenes: bool = False,
@@ -1124,6 +1459,8 @@ def audit_scenes_semantic_alignment(
 
     total_shots = 0
     talking_head_shots = 0
+    real_broll_shots = 0
+    generic_aerial_broll_shots = 0
     manifest_cache: dict[str, dict[str, Any]] = {}
     inspected_cache: dict[str, tuple[bool, list[float]]] = {}
     detected_scenes_cache: dict[str, list[dict[str, Any]]] = {}
@@ -1233,6 +1570,7 @@ def audit_scenes_semantic_alignment(
                 if en_f > st_f:
                     video_slice_records.append(
                         {
+                            "global_shot_idx": total_shots,
                             "src_norm": str(Path(src_path_str).resolve()).casefold(),
                             "src_key": src_key,
                             "scene_id": sid,
@@ -1317,8 +1655,13 @@ def audit_scenes_semantic_alignment(
                 violations.append(era_err)
                 entity_mismatches.append(era_err)
 
-            if not any(gm in f"{v_low} {mf_title.casefold()}" for gm in GENERIC_AERIAL_MARKERS):
+            is_shot_generic_aerial = any(gm in f"{v_low} {mf_title.casefold()}" for gm in GENERIC_AERIAL_MARKERS)
+            if not is_shot_generic_aerial:
                 all_shots_generic_aerial = False
+            if not is_self_gen and src_path_str:
+                real_broll_shots += 1
+                if is_shot_generic_aerial:
+                    generic_aerial_broll_shots += 1
 
             if any(th in v_low for th in TALKING_HEAD_MARKERS) and "hud" not in v_low:
                 talking_head_shots += 1
@@ -1454,7 +1797,18 @@ def audit_scenes_semantic_alignment(
         # Check 3: Anti-Lazy-Drone check
         needs_concrete_obj = any(ct in scene_context_low for ct in CONCRETE_OBJECT_TRIGGERS)
         allows_city_aerial = any(
-            ok in intent_low for ok in ("toàn cảnh đô thị", "toàn cảnh thành phố", "flycam", "đường chân trời")
+            ok in intent_low
+            for ok in (
+                "toàn cảnh đô thị",
+                "toàn cảnh thành phố",
+                "flycam",
+                "đường chân trời",
+                "都市全景",
+                "空撮で俯瞰",
+                "panorama miasta",
+                "stadtpanorama",
+                "city skyline",
+            )
         )
         if needs_concrete_obj and not allows_city_aerial and not has_kinetic and all_shots_generic_aerial:
             violations.append(
@@ -1534,6 +1888,26 @@ def audit_scenes_semantic_alignment(
             f"Hãy thay bằng cảnh khí tài, nhà xưởng, hiện trường hoặc đồ họa dữ liệu trực quan!"
         )
 
+    plan_cid = str(plan.get("channel_id") or "").strip().lower()
+    if (
+        fmt == "long_16x9"
+        and total_shots >= 20
+        and real_broll_shots >= 10
+        and plan_cid not in ("map_keizai_jp", "mapa_ekonomii_pl")
+    ):
+        aerial_share = generic_aerial_broll_shots / max(1, real_broll_shots)
+        if aerial_share > 0.40:
+            violations.append(
+                f"LẠM DỤNG FLYCAM ĐÔ THỊ CHUNG CHUNG (Anti-Lazy-Drone Gate): {generic_aerial_broll_shots}/{real_broll_shots} "
+                f"shot B-roll thật ({aerial_share*100:.0f}% > 40% tối đa) là cảnh flycam/toàn cảnh thành phố vô hồn — "
+                f"hãy thay bằng cận cảnh vật thể thật (hóa đơn, cửa hàng, dây chuyền, con người đời thực)!"
+            )
+        elif aerial_share > 0.28:
+            warnings.append(
+                f"Cảnh flycam/toàn cảnh chiếm {aerial_share*100:.0f}% B-roll thật ({generic_aerial_broll_shots}/{real_broll_shots}) — "
+                f"nên tăng cận cảnh vật thể sát lời thoại để giữ chân phút 1–5."
+            )
+
     # Check 6: Over-reusing a single source across the whole episode
     distinct_src = len(source_usage_counts)
     if distinct_src >= 4 and total_shots >= 12:
@@ -1584,14 +1958,15 @@ def audit_scenes_semantic_alignment(
                     )
 
     # Check 8: Anti-Ping-Pong (A->B->A Thrash) & Anti-Choppy-Cut Gate (Long 16:9 Viewer Comfort)
-    is_long_fmt = str(plan.get("video_format") or "long_16x9").strip().lower() == "long_16x9"
+    is_long_fmt = fmt == "long_16x9"
     aba_pingpong_events: list[str] = []
     if len(video_slice_records) >= 3:
         for idx_r in range(2, len(video_slice_records)):
             cur_r = video_slice_records[idx_r]
             prev1 = video_slice_records[idx_r - 1]
             prev2 = video_slice_records[idx_r - 2]
-            if cur_r["src_norm"] and cur_r["src_norm"] == prev2["src_norm"] and cur_r["src_norm"] != prev1["src_norm"]:
+            span_shots = int(cur_r.get("global_shot_idx", idx_r)) - int(prev2.get("global_shot_idx", idx_r - 2))
+            if span_shots <= 3 and cur_r["src_norm"] and cur_r["src_norm"] == prev2["src_norm"] and cur_r["src_norm"] != prev1["src_norm"]:
                 aba_pingpong_events.append(
                     f"{prev2['scene_id']}#{prev2['shot_in_scene']}->{prev1['scene_id']}#{prev1['shot_in_scene']}->{cur_r['scene_id']}#{cur_r['shot_in_scene']} ({cur_r['src_key']} <-> {prev1['src_key']})"
                 )
@@ -1616,6 +1991,17 @@ def audit_scenes_semantic_alignment(
                 f"(chỉ cắt nhanh 3.0–4.5s trong 30 giây Hook đầu)."
             )
 
+    # Check 8b: Short 9:16 Zero-Repetition Visual Guard (blocks multi-sliced graphics, duplicate background photos, template stamp-out & A-B-A ping-pong)
+    short_repetition_report: dict[str, Any] = {}
+    if fmt == "short_9x16":
+        short_repetition_report = audit_short_visual_anti_repetition(
+            plan,
+            manifest_cache=manifest_cache,
+            aba_pingpong_events=aba_pingpong_events,
+        )
+        violations.extend(short_repetition_report["violations"])
+        warnings.extend(short_repetition_report["warnings"])
+
     # Check 9: Blind QA Verdict Gate (`verify_sheets/blind_qa_verdict.json`)
     if plan_path is not None:
         bqa_res = validate_blind_qa_verdict(plan, plan_path, require_file=require_blind_qa)
@@ -1635,6 +2021,7 @@ def audit_scenes_semantic_alignment(
         "shot_overruns": shot_overruns,
         "duplicate_clip_slices_count": len(duplicate_clip_slices),
         "duplicate_clip_slices": duplicate_clip_slices,
+        "short_repetition_report": short_repetition_report,
         "source_reuse_summary": dict(sorted(source_usage_counts.items(), key=lambda x: -x[1])),
         "scene_checks": scene_checks,
     }

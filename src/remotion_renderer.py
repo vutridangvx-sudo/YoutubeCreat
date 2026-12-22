@@ -23,10 +23,15 @@ from pathlib import Path
 from typing import Any
 
 from hw_accel import run_ffmpeg_encoded, video_encode_args
+from rust_render_bridge import (
+    RUST_NATIVE_COMPOSITIONS,
+    is_rust_render_ready,
+    render_rust_composition,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 REMOTION_DIR = ROOT_DIR / "remotion"
-REMOTION_VERSION = "remotion_bridge_v4_broadcast"
+REMOTION_VERSION = "remotion_bridge_v5_rust_zerochrome"
 
 AVAILABLE_COMPOSITIONS = frozenset(
     {
@@ -43,7 +48,7 @@ def _find_npx() -> str | None:
     return shutil.which("npx") or shutil.which("npx.cmd")
 
 
-def is_remotion_ready() -> tuple[bool, str]:
+def _is_node_remotion_ready() -> tuple[bool, str]:
     """Checks whether Node/npx, `remotion/` project, and `node_modules` are ready."""
     if not REMOTION_DIR.exists():
         return False, f"Missing remotion directory: {REMOTION_DIR}"
@@ -55,6 +60,17 @@ def is_remotion_ready() -> tuple[bool, str]:
     if not npx:
         return False, "`npx` not found in PATH"
     return True, f"READY ({REMOTION_DIR})"
+
+
+def is_remotion_ready() -> tuple[bool, str]:
+    """Checks whether `rust_render_core` (Zero-Browser fast path) or Node `remotion/` is ready."""
+    rust_ok, rust_msg = is_rust_render_ready(auto_build=False)
+    node_ok, node_msg = _is_node_remotion_ready()
+    if rust_ok and node_ok:
+        return True, f"READY (fast-path: {rust_msg}; fallback: {REMOTION_DIR})"
+    if rust_ok:
+        return True, f"READY (fast-path: {rust_msg})"
+    return node_ok, node_msg
 
 
 def compute_remotion_hash(
@@ -117,19 +133,35 @@ def render_remotion_clip(
     out_path: Path | None = None,
     cache_dir: Path | None = None,
     use_cache: bool = True,
+    *,
+    backend: str = "auto",
+    shutter_angle_deg: float = 180.0,
+    shutter_samples: int = 3,
+    self_heal: bool = True,
 ) -> Path:
     """
-    Renders a Remotion composition to an H.264 `yuv420p` MP4 normalized to
+    Renders a broadcast composition to an H.264 `yuv420p` MP4 normalized to
     `fps` & `video_track_timescale=30000` (no audio stream) compatible with
     `video_builder.py` concat stream-copy.
+    Uses `rust_render_core` (Zero-Chromium, 180° Linear-Light Motion Blur, WCAG Self-Heal)
+    by default for the 5 core compositions and falls back to Node/Chromium Remotion for custom TSX.
     """
-    ready, reason = is_remotion_ready()
-    if not ready:
-        raise RuntimeError(f"[remotion_renderer] {reason}")
-
     comp = (composition or "").strip()
     if not comp:
         raise ValueError("Remotion composition name is required")
+
+    selected_backend = (os.environ.get("STUDIO_REMOTION_BACKEND") or backend or "auto").strip().lower()
+    rust_ok, rust_reason = is_rust_render_ready(auto_build=False)
+    use_rust = (
+        selected_backend in ("auto", "rust")
+        and comp in RUST_NATIVE_COMPOSITIONS
+        and (rust_ok or selected_backend == "rust")
+    )
+
+    if not use_rust:
+        node_ok, reason = _is_node_remotion_ready()
+        if not node_ok:
+            raise RuntimeError(f"[remotion_renderer] {reason} (rust_status={rust_reason})")
 
     dur_sec = max(0.5, float(duration))
     fps_val = max(1, int(fps))
@@ -138,7 +170,8 @@ def render_remotion_clip(
     duration_in_frames = max(15, int(round(dur_sec * fps_val)))
 
     clean_props = {k: v for k, v in (props or {}).items() if k != "_meta"}
-    scene_hash = compute_remotion_hash(comp, clean_props, dur_sec, w_val, h_val, fps_val)
+    hash_props = {**clean_props, "_engine": "rust_v1" if use_rust else "node_v4"}
+    scene_hash = compute_remotion_hash(comp, hash_props, dur_sec, w_val, h_val, fps_val)
 
     target_cache_dir = Path(cache_dir) if cache_dir else (REMOTION_DIR / "out" / "_cache")
     target_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -154,6 +187,38 @@ def render_remotion_clip(
                     shutil.copy2(cached_mp4, out_p)
                 return out_p
             return cached_mp4.resolve()
+
+    if use_rust:
+        tmp_cache = cached_mp4.with_name(f".{cached_mp4.name}.tmp.{os.getpid()}.mp4")
+        try:
+            render_rust_composition(
+                composition=comp,
+                props=clean_props,
+                duration=dur_sec,
+                width=w_val,
+                height=h_val,
+                fps=fps_val,
+                out_path=tmp_cache,
+                shutter_angle_deg=shutter_angle_deg,
+                shutter_samples=shutter_samples,
+                transparent=False,
+                self_heal=self_heal,
+            )
+            probe = _probe_mp4(tmp_cache)
+            if not probe["ok"]:
+                raise RuntimeError(f"[remotion_renderer] Rust MP4 failed ffprobe validation: {tmp_cache}")
+            os.replace(tmp_cache, cached_mp4)
+        finally:
+            if tmp_cache.exists():
+                tmp_cache.unlink(missing_ok=True)
+
+        if out_path is not None:
+            out_p = Path(out_path).resolve()
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            if out_p != cached_mp4.resolve():
+                shutil.copy2(cached_mp4, out_p)
+            return out_p
+        return cached_mp4.resolve()
 
     npx = _find_npx()
     assert npx is not None
@@ -260,6 +325,8 @@ def main() -> None:
     p_render.add_argument("--height", type=int, default=1920)
     p_render.add_argument("--fps", type=int, default=30)
     p_render.add_argument("--out", required=True, help="Output MP4 path")
+    p_render.add_argument("--backend", choices=["auto", "rust", "node"], default="auto")
+    p_render.add_argument("--shutter-angle", type=float, default=180.0)
     p_render.add_argument("--no-cache", action="store_true")
 
     args = parser.parse_args()
@@ -290,6 +357,8 @@ def main() -> None:
             fps=args.fps,
             out_path=Path(args.out),
             use_cache=not args.no_cache,
+            backend=args.backend,
+            shutter_angle_deg=args.shutter_angle,
         )
         probe = _probe_mp4(out)
         print(json.dumps({"output": str(out), "probe": probe}, ensure_ascii=False, indent=2))

@@ -108,6 +108,95 @@ def _synthesize_investigative_score(
     t = np.arange(n, dtype=np.float64) / SR
     rng = np.random.default_rng(20261130)
 
+    if preset_mood in ("warm_piano", "roudoku_piano"):
+        # Senior Roudoku / Evening Radio Soothing Felt-Piano & Warm Strings Bed (60 BPM, ZERO ticks/booms/whooshes)
+        bpm = 60.0
+        spb = 60.0 / bpm            # 1.0s quarter
+        spbar = 4.0 * spb           # 4.0s bar -> 8-bar 32s gentle cycle
+        bar8_idx = np.floor(t / spbar).astype(np.int64) % 8
+        pos_bar = np.mod(t, spbar)
+
+        # Warm F-major / D-minor lyrical nostalgic progression (NHK radio drama / evening piano)
+        chords8 = np.asarray(
+            [
+                (174.61, 220.00, 261.63, 329.63),  # Fmaj7
+                (146.83, 220.00, 261.63, 329.63),  # Dm9
+                (116.54, 174.61, 220.00, 293.66),  # Bbmaj7
+                (130.81, 196.00, 246.94, 293.66),  # C6/9
+                (174.61, 220.00, 293.66, 349.23),  # F6
+                (164.81, 220.00, 261.63, 329.63),  # Am7
+                (146.83, 196.00, 233.08, 293.66),  # Gm7
+                (130.81, 174.61, 220.00, 261.63),  # C7sus4
+            ],
+            dtype=np.float64,
+        )
+        melody8_a = np.asarray([523.25, 440.00, 392.00, 349.23, 587.33, 523.25, 440.00, 392.00], dtype=np.float64)
+        melody8_b = np.asarray([440.00, 392.00, 349.23, 329.63, 523.25, 440.00, 392.00, 349.23], dtype=np.float64)
+        bass8 = np.asarray([87.31, 73.42, 58.27, 65.41, 87.31, 82.41, 73.42, 65.41], dtype=np.float64)
+
+        prog = t / max(1.0, dur)
+        act_env = (0.84 + 0.10 * np.sin(2.0 * np.pi * prog * 3.0)).astype(np.float32)
+
+        pad_l = np.zeros(n, dtype=np.float32)
+        pad_r = np.zeros(n, dtype=np.float32)
+        glide_k = np.ones(max(1, int(0.08 * SR))) / max(1, int(0.08 * SR))
+        for v_i in range(4):
+            fv = np.convolve(chords8[bar8_idx, v_i], glide_k, mode="same")
+            ph_l = 2.0 * np.pi * np.cumsum(fv * 0.999) / SR
+            ph_r = 2.0 * np.pi * np.cumsum(fv * 1.001) / SR
+            roll_pos = np.mod(t - v_i * 0.09, spbar)
+            env_chord = (1.0 - np.exp(-roll_pos / 0.018)) * np.exp(-roll_pos / 2.35)
+            tone_l = (0.76 * np.sin(ph_l) + 0.19 * np.sin(2.0 * ph_l) * np.exp(-roll_pos / 0.55)) * env_chord
+            tone_r = (0.76 * np.sin(ph_r) + 0.19 * np.sin(2.0 * ph_r) * np.exp(-roll_pos / 0.55)) * env_chord
+            w_l = 0.058 if v_i % 2 == 0 else 0.042
+            w_r = 0.042 if v_i % 2 == 0 else 0.058
+            pad_l += tone_l.astype(np.float32) * w_l * act_env
+            pad_r += tone_r.astype(np.float32) * w_r * act_env
+
+        pos_half = np.mod(t, spbar * 0.5)
+        is_second_half = pos_bar >= (spbar * 0.5)
+        f_mel_raw = np.where(is_second_half, np.choose(bar8_idx, melody8_b), np.choose(bar8_idx, melody8_a))
+        f_mel = np.convolve(f_mel_raw, np.ones(max(1, int(0.015 * SR))) / max(1, int(0.015 * SR)), mode="same")
+        ph_mel = 2.0 * np.pi * np.cumsum(f_mel) / SR
+        env_mel = (1.0 - np.exp(-pos_half / 0.014)) * np.exp(-pos_half / 1.15)
+        mel_sig = _one_pole_lp(
+            ((0.80 * np.sin(ph_mel) + 0.16 * np.sin(2.0 * ph_mel) * np.exp(-pos_half / 0.25)) * env_mel).astype(np.float32),
+            1250.0,
+        ) * 0.075 * act_env
+
+        f_bs = np.convolve(np.choose(bar8_idx, bass8), glide_k, mode="same")
+        ph_bs = 2.0 * np.pi * np.cumsum(f_bs) / SR
+        env_bs = (1.0 - np.exp(-pos_bar / 0.22)) * (0.65 + 0.35 * np.sin(np.pi * np.minimum(1.0, pos_bar / spbar)))
+        bass_warm = _one_pole_lp(
+            ((0.68 * np.sin(ph_bs) + 0.24 * np.sin(2.0 * ph_bs)) * env_bs).astype(np.float32),
+            240.0,
+        ) * 0.14 * act_env
+
+        bgm_l = _one_pole_lp(pad_l + mel_sig * 0.86 + bass_warm, 1350.0)
+        bgm_r = _one_pole_lp(pad_r + mel_sig * 1.10 + bass_warm, 1350.0)
+
+        fade_in = np.clip((t - 1.6) / 2.6, 0.0, 1.0).astype(np.float32)
+        fade_out = np.minimum(1.0, np.maximum(0.0, (dur - t) / 2.4)).astype(np.float32)
+        master_env = fade_in * fade_out
+        if silence_drops:
+            drop_env = np.ones(n, dtype=np.float32)
+            for dr in silence_drops:
+                try:
+                    ds = max(0.0, float(dr.get("start", 0.0)))
+                    de = min(dur, float(dr.get("end", ds + 0.8)))
+                    fl = max(0.0, min(0.5, float(dr.get("floor", 0.0))))
+                    if de > ds + 0.08:
+                        i_s, i_e = max(0, int(round(ds * SR))), min(n, int(round(de * SR)))
+                        if i_e > i_s:
+                            drop_env[i_s:i_e] = np.minimum(drop_env[i_s:i_e], fl)
+                except Exception:
+                    continue
+            master_env = master_env * drop_env
+
+        bgm_stereo = np.clip(np.stack([bgm_l * master_env, bgm_r * master_env], axis=1), -0.92, 0.92)
+        sfx_stereo = np.zeros((n, 2), dtype=np.float32)
+        return bgm_stereo, sfx_stereo
+
     if preset_mood == "documentary_cello":
         # NHK Special / TV Tokyo Minimal Cello & Ambient Documentary Score (8-bar non-fatiguing cycle)
         bpm = 76.0
@@ -572,7 +661,10 @@ def build_tactical_bgm_and_master(
         # Master voiceover + ducked investigative score + punctuation SFX (+ optional real field B-roll audio)
         # Voice stays crisp & upfront (~-14.0 LUFS, True Peak <= -1.0 dBTP); editorial dark ambient bed
         # sits cleanly at ~-26..-28 dB under speech (never dry silence) and blooms naturally in pauses.
-        if preset_mood == "documentary_cello":
+        if preset_mood in ("warm_piano", "roudoku_piano"):
+            bgm_vol = "0.24"
+            punct_vol = "0.00"
+        elif preset_mood == "documentary_cello":
             bgm_vol = "0.40"
             punct_vol = "0.42"
         elif preset_mood == "editorial":

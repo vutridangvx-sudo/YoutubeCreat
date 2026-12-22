@@ -1,0 +1,28 @@
+{
+  "_comment": "Từ kanji đa âm (đọc tuỳ ngữ cảnh) mà ja_reading_audit.py bắt buộc xác nhận trước khi dựng giọng AivisSpeech. readings: cách đọc katakana -> nghĩa. Xử lý mỗi cảnh báo bằng tts_reading_notes (ép cách đọc) hoặc tts_reading_confirmed (engine đọc đúng rồi) trong script_plan.json. pattern (tùy chọn): regex thay cho surface để bỏ qua ngữ cảnh không mơ hồ (vd 四十分, 十一日). Không đưa vào đây các từ engine gần như luôn đọc đúng (今日, 昨日, 明日) hoặc kanji đơn hay nằm trong từ ghép (縁) để tránh báo nhầm.",
+  "words": [
+    {"surface": "市場", "readings": {"シジョウ": "thị trường (kinh tế)", "イチバ": "chợ"}},
+    {"surface": "一日", "readings": {"イチニチ": "một ngày", "ツイタチ": "mùng 1"}, "pattern": "(?<![〇一二三四五六七八九十何数])一日"},
+    {"surface": "一行", "readings": {"イッコウ": "đoàn người", "イチギョウ": "một dòng"}},
+    {"surface": "一時", "readings": {"イチジ": "1 giờ / tạm thời", "イットキ": "một lúc"}, "pattern": "(?<![〇一二三四五六七八九十何数])一時"},
+    {"surface": "大家", "readings": {"オオヤ": "chủ nhà trọ", "タイカ": "bậc thầy"}},
+    {"surface": "人気", "readings": {"ニンキ": "được ưa chuộng", "ヒトケ": "bóng người"}},
+    {"surface": "風車", "readings": {"フウシャ": "cối xay gió", "カザグルマ": "chong chóng"}},
+    {"surface": "上手", "readings": {"ジョウズ": "giỏi", "ウワテ": "trội hơn", "カミテ": "phía trên"}},
+    {"surface": "下手", "readings": {"ヘタ": "kém", "シタテ": "khiêm nhường", "シモテ": "phía dưới"}},
+    {"surface": "十分", "readings": {"ジュウブン": "đủ", "ジュップン": "10 phút"}, "pattern": "(?<![〇一二三四五六七八九十何数])十分"},
+    {"surface": "生物", "readings": {"セイブツ": "sinh vật", "ナマモノ": "đồ sống"}},
+    {"surface": "色紙", "readings": {"シキシ": "giấy ký tặng", "イロガミ": "giấy màu"}},
+    {"surface": "最中", "readings": {"サイチュウ": "giữa lúc", "モナカ": "bánh monaka"}},
+    {"surface": "寒気", "readings": {"サムケ": "ớn lạnh", "カンキ": "khí lạnh"}},
+    {"surface": "目下", "readings": {"モッカ": "hiện tại", "メシタ": "người dưới"}},
+    {"surface": "心中", "readings": {"シンジュウ": "tự sát cùng nhau", "シンチュウ": "trong lòng"}},
+    {"surface": "変化", "readings": {"ヘンカ": "thay đổi", "ヘンゲ": "biến hoá (yêu quái)"}},
+    {"surface": "他人事", "readings": {"ヒトゴト": "chuyện người khác", "タニンゴト": "chuyện người khác (khẩu ngữ)"}},
+    {"surface": "何人", "readings": {"ナンニン": "bao nhiêu người", "ナニジン": "người nước nào"}},
+    {"surface": "辛い", "readings": {"ツライ": "đau khổ", "カライ": "cay"}},
+    {"surface": "行った", "readings": {"イッタ": "đã đi", "オコナッタ": "đã thực hiện"}},
+    {"surface": "抱く", "readings": {"ダク": "ôm", "イダク": "ôm ấp (ý nghĩ)"}},
+    {"surface": "出所", "readings": {"シュッショ": "ra tù / nguồn", "デドコロ": "xuất xứ"}}
+  ]
+}

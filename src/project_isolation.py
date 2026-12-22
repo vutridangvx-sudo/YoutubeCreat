@@ -45,6 +45,7 @@ TRUSTED_GENERATOR_SCRIPTS = frozenset(
         "map_animator.py",
         "doc_renderer.py",
         "remotion_renderer.py",
+        "rust_render_bridge.py",
         "web_graphics.py",
         "genai_broll.py",
         "diagram_gen.py",  # 2D vector explainer clips drawn in-episode (Pillow); approved by user 2026-12-12
@@ -57,6 +58,8 @@ TRUSTED_GENERATOR_NAMES = frozenset(
         "map_animator",
         "doc_renderer",
         "remotion_renderer",
+        "rust_render_bridge",
+        "rust_render_core",
         "web_graphics",
         "genai_broll",
     }
@@ -65,6 +68,7 @@ TRUSTED_GENERATED_ID_PREFIXES = (
     "local_tactical_hud:",
     "local_editorial_gfx:",
     "local_remotion:",
+    "local_rust_render:",
     "genai:",
 )
 MEDIA_PATH_EXTENSIONS = frozenset(

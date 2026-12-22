@@ -37,11 +37,33 @@ ED_RUST = (200, 75, 49)
 ED_STONE_BAR = (118, 114, 105)
 
 
-_CJK_RE = re.compile(r"[\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]")
+_HANGUL_RE = re.compile(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]")
+_CJK_RE = re.compile(r"[\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]")
+
+
+def _has_hangul(text: str) -> bool:
+    return bool(text and _HANGUL_RE.search(text))
 
 
 def _has_cjk(text: str) -> bool:
     return bool(text and _CJK_RE.search(text))
+
+
+def _load_hangul_font(size: int) -> ImageFont.FreeTypeFont | None:
+    ko_paths = (
+        PROJECT_FONT_DIR / "NotoSansKR-Bold.ttf",
+        FONT_DIR / "malgunbd.ttf",
+        FONT_DIR / "malgun.ttf",
+        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
+        Path("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
+    )
+    for p in ko_paths:
+        if p.exists():
+            try:
+                return ImageFont.truetype(str(p), size)
+            except Exception:
+                continue
+    return None
 
 
 def _load_cjk_font(size: int) -> ImageFont.FreeTypeFont | None:
@@ -69,6 +91,10 @@ def _load_cjk_font(size: int) -> ImageFont.FreeTypeFont | None:
 
 
 def _load_font(kind: str, size: int, text: str = "") -> ImageFont.FreeTypeFont:
+    if _has_hangul(text):
+        ko_font = _load_hangul_font(size)
+        if ko_font is not None:
+            return ko_font
     if _has_cjk(text):
         cjk_font = _load_cjk_font(size)
         if cjk_font is not None:
@@ -991,7 +1017,11 @@ def _iter_versus_split(
     _def_kicker = (
         "データ比較"
         if target_market == "ja"
-        else ("PORÓWNANIE" if target_market == "pl" else ("VERGLEICH" if target_market == "de" else ("ĐỐI CHIẾU TỶ LỆ" if target_market == "vi" else "COMPARISON")))
+        else (
+            "데이터 비교"
+            if target_market == "ko"
+            else ("PORÓWNANIE" if target_market == "pl" else ("VERGLEICH" if target_market == "de" else ("ĐỐI CHIẾU TỶ LỆ" if target_market == "vi" else "COMPARISON")))
+        )
     )
     kicker = (spec.get("kicker") or _def_kicker).upper()
     source_note = str(spec.get("source") or "").strip()
@@ -2443,6 +2473,11 @@ def iter_kinetic_overlay_rgba(
     from web_graphics import is_web_chart_mode, iter_web_chart_rgba
     from map_animator import is_map_anim_mode, iter_map_zoom_rgba
     from broadcast_overlays import is_broadcast_overlay_mode, iter_broadcast_overlay_rgba
+    from rust_render_bridge import (
+        RUST_NATIVE_OVERLAY_MODES,
+        is_rust_render_ready,
+        iter_rust_overlay_rgba,
+    )
 
     if is_web_chart_mode(mode):
         yield from iter_web_chart_rgba(norm, duration_sec, fps=fps, canvas_size=canvas_size)
@@ -2450,6 +2485,12 @@ def iter_kinetic_overlay_rgba(
     if is_map_anim_mode(mode):
         yield from iter_map_zoom_rgba(norm, duration_sec, fps=fps, canvas_size=canvas_size)
         return
+    explicit_renderer = str(norm.get("renderer") or "").strip().lower()
+    if mode in RUST_NATIVE_OVERLAY_MODES and explicit_renderer not in ("pillow", "playwright") and norm.get("style") != "article_zoom":
+        rust_ok, _ = is_rust_render_ready(auto_build=False)
+        if rust_ok or explicit_renderer == "rust":
+            yield from iter_rust_overlay_rgba(norm, duration_sec, fps=fps, canvas_size=canvas_size)
+            return
     if is_broadcast_overlay_mode(mode, norm):
         try:
             yield from iter_broadcast_overlay_rgba(norm, duration_sec, fps=fps, canvas_size=canvas_size)
@@ -2500,11 +2541,22 @@ def render_preview_png(
 
     from web_graphics import is_web_chart_mode, render_web_chart_preview_png
     from map_animator import is_map_anim_mode, render_map_preview_png
+    from rust_render_bridge import (
+        RUST_NATIVE_OVERLAY_MODES,
+        is_rust_render_ready,
+        render_rust_overlay_still,
+    )
 
     if is_web_chart_mode(mode):
         return render_web_chart_preview_png(norm, out_png, progress=min(1.0, max(0.1, timestamp_sec / 2.0)), canvas_size=canvas_size)
     if is_map_anim_mode(mode):
         return render_map_preview_png(norm, out_png, progress=min(1.0, max(0.1, timestamp_sec / 2.0)), canvas_size=canvas_size)
+    explicit_renderer = str(norm.get("renderer") or "").strip().lower()
+    if mode in RUST_NATIVE_OVERLAY_MODES and explicit_renderer not in ("pillow", "playwright") and norm.get("style") != "article_zoom":
+        rust_ok, _ = is_rust_render_ready(auto_build=False)
+        if rust_ok or explicit_renderer == "rust":
+            render_rust_overlay_still(norm, out_png, timestamp_sec=timestamp_sec, canvas_size=canvas_size)
+            return out_png
 
     fps = 30
     target_idx = max(0, int(round(timestamp_sec * fps)))

@@ -791,6 +791,7 @@ def run_fast_verification_suite(root_dir: Path = ROOT_DIR) -> dict[str, Any]:
         "tests.test_codebase_gardener",
         "tests.test_channel_hub",
         "tests.test_companion_kit",
+        "tests.test_episode_autorun",
     ]
     existing_modules = [
         m for m in test_modules if (root_dir / (m.replace(".", "/") + ".py")).is_file()

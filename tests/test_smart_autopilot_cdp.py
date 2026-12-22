@@ -287,6 +287,47 @@ class TestSmartAutopilotCdp(unittest.TestCase):
         self.assertNotIn("PHÂN VAI CỐ ĐỊNH", out)
         self.assertNotIn("Ctrl+V", out)
 
+    def test_session_start_hook_skips_unrelated_workspace(self) -> None:
+        other_payload = json.dumps({"workspacePaths": [r"d:\IAgent"], "cwd": r"d:\IAgent"})
+        buf_skip = io.StringIO()
+        with (
+            mock.patch.object(sys, "stdin", io.StringIO(other_payload)),
+            mock.patch.object(sys, "stdout", buf_skip),
+            mock.patch.object(engagement_copilot, "quick_counts_for_hook") as m_counts,
+            mock.patch.object(engagement_copilot, "_save_reminder_state") as m_save,
+        ):
+            rc = engagement_copilot.run_hook_session_start(cooldown_hours=4.0, force=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(buf_skip.getvalue().strip(), "{}")
+        m_counts.assert_not_called()
+        m_save.assert_not_called()
+
+        pipeline_payload = json.dumps(
+            {
+                "workspacePaths": [str(engagement_copilot.ROOT_DIR)],
+                "cwd": str(engagement_copilot.ROOT_DIR),
+            }
+        )
+        fake_snap = {
+            "ready_videos": 2,
+            "scheduled_videos": 5,
+            "published_videos": 8,
+            "needs_reply_comments": 0,
+            "channel_runway": ["`otonano_tomoshibi_jp` (hẹn chờ: 1, sẵn MP4: 2)"],
+            "has_digest_md": True,
+        }
+        buf_ok = io.StringIO()
+        with (
+            mock.patch.object(sys, "stdin", io.StringIO(pipeline_payload)),
+            mock.patch.object(sys, "stdout", buf_ok),
+            mock.patch.object(engagement_copilot, "quick_counts_for_hook", return_value=fake_snap),
+            mock.patch.object(engagement_copilot, "_load_reminder_state", return_value={}),
+            mock.patch.object(engagement_copilot, "_save_reminder_state"),
+        ):
+            rc2 = engagement_copilot.run_hook_session_start(cooldown_hours=4.0, force=True)
+        self.assertEqual(rc2, 0)
+        self.assertIn("[STUDIO_ZERO_TOUCH_AUTOPILOT]", buf_ok.getvalue())
+
     def test_full_autopilot_non_oauth_ytdlp_promote_and_cdp_upload(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_p = Path(tmp)

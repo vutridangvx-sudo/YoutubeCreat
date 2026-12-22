@@ -19,15 +19,19 @@ Subcommands:
   5. `comments` — Zero-API-key Audience Psychology & Comment Pulse: query YouTube Autocomplete,
                   find top high-view videos on a topic (or explicit URLs), extract 0-20s hooks AND
                   spam-filtered top-liked viewer comments to ground hooks in real viewer emotions.
+  6. `web-read` — (alias: `crawl`) Local Crawl4AI reader for primary sources (articles, filings,
+                  official reports, JS-rendered pages) exporting clean LLM-ready Markdown + JSON.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import csv
 import datetime as dt
 import json
 import math
+import os
 import re
 import shutil
 import statistics
@@ -1340,6 +1344,274 @@ def run_comments_pulse(
 
 
 # ---------------------------------------------------------------------------
+# 6. Web Read / Primary-Source Crawler (Local Crawl4AI -> Clean Markdown)
+# ---------------------------------------------------------------------------
+
+
+def _validate_web_url(url: str) -> tuple[bool, str]:
+    raw = (url or "").strip()
+    if not raw:
+        return False, "Empty URL"
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False, f"Unsupported URL scheme: {parsed.scheme or '(none)'}"
+    if not parsed.netloc:
+        return False, "Missing hostname"
+    return True, raw
+
+
+def _extract_markdown_title(markdown_text: str, metadata: dict[str, Any] | None = None) -> str:
+    if isinstance(metadata, dict):
+        for key in ("title", "og:title", "twitter:title"):
+            val = str(metadata.get(key) or "").strip()
+            if val:
+                return val
+    for line in (markdown_text or "").splitlines():
+        s = line.strip()
+        if s.startswith("# "):
+            return s[2:].strip()
+    return ""
+
+
+def _crawl_urls_with_crawl4ai(
+    urls: list[str],
+    *,
+    fit: bool = True,
+    timeout_sec: int = 35,
+    wait_for: str = "",
+) -> list[dict[str, Any]]:
+    os.environ.setdefault("CRAWL4AI_NO_CLOUD_NOTICE", "1")
+    os.environ.setdefault("PYTHONUTF8", "1")
+    try:
+        from crawl4ai import AsyncWebCrawler, BrowserConfig, CacheMode, CrawlerRunConfig
+        from crawl4ai.content_filter_strategy import PruningContentFilter
+        from crawl4ai.markdown_generation_strategy import DefaultMarkdownGenerator
+        try:
+            from crawl4ai.content_filter_strategy import PruningContentFilterLXML as _PruningFilter
+        except ImportError:
+            _PruningFilter = PruningContentFilter
+    except ImportError as exc:
+        raise RuntimeError(
+            "crawl4ai is not installed in this Python environment. Run `uv add crawl4ai` first."
+        ) from exc
+
+    async def _run() -> list[dict[str, Any]]:
+        browser_cfg = BrowserConfig(headless=True, verbose=False)
+        md_gen = (
+            DefaultMarkdownGenerator(content_filter=_PruningFilter())
+            if fit
+            else DefaultMarkdownGenerator()
+        )
+        run_cfg_kwargs: dict[str, Any] = {
+            "verbose": False,
+            "cache_mode": CacheMode.BYPASS,
+            "page_timeout": max(5, int(timeout_sec)) * 1000,
+            "markdown_generator": md_gen,
+        }
+        if wait_for:
+            run_cfg_kwargs["wait_for"] = wait_for
+        run_cfg = CrawlerRunConfig(**run_cfg_kwargs)
+
+        results: list[dict[str, Any]] = []
+        async with AsyncWebCrawler(config=browser_cfg) as crawler:
+            for url in urls:
+                try:
+                    res = await crawler.arun(url=url, config=run_cfg)
+                    md_obj = getattr(res, "markdown", None)
+                    raw_md = ""
+                    fit_md = ""
+                    if md_obj is not None:
+                        raw_md = str(getattr(md_obj, "raw_markdown", "") or str(md_obj) or "")
+                        fit_md = str(getattr(md_obj, "fit_markdown", "") or "")
+                    chosen_md = fit_md.strip() if (fit and len(fit_md.strip()) >= 80) else raw_md.strip()
+                    metadata = getattr(res, "metadata", None)
+                    if not isinstance(metadata, dict):
+                        metadata = {}
+                    results.append(
+                        {
+                            "url": str(getattr(res, "url", None) or url),
+                            "requested_url": url,
+                            "success": bool(getattr(res, "success", False)),
+                            "status_code": getattr(res, "status_code", None),
+                            "title": _extract_markdown_title(chosen_md, metadata),
+                            "markdown": chosen_md,
+                            "markdown_mode": "fit" if (fit and chosen_md == fit_md.strip() and chosen_md) else "raw",
+                            "error": str(getattr(res, "error_message", "") or ""),
+                        }
+                    )
+                except Exception as exc:
+                    results.append(
+                        {
+                            "url": url,
+                            "requested_url": url,
+                            "success": False,
+                            "status_code": None,
+                            "title": "",
+                            "markdown": "",
+                            "markdown_mode": "fit" if fit else "raw",
+                            "error": str(exc),
+                        }
+                    )
+        return results
+
+    return asyncio.run(_run())
+
+
+def run_web_read(
+    urls: list[str],
+    *,
+    fit: bool = True,
+    max_chars: int = 25000,
+    timeout_sec: int = 35,
+    wait_for: str = "",
+    out_dir: Path | None = None,
+    crawler_fn: Any = None,
+) -> dict[str, Any]:
+    deduped_inputs: list[str] = []
+    seen_inputs: set[str] = set()
+    for raw in urls:
+        cleaned = (raw or "").strip()
+        if cleaned and cleaned not in seen_inputs:
+            seen_inputs.add(cleaned)
+            deduped_inputs.append(cleaned)
+
+    valid_urls: list[str] = []
+    invalid_records: list[dict[str, Any]] = []
+    for raw in deduped_inputs:
+        ok, detail = _validate_web_url(raw)
+        if ok:
+            valid_urls.append(detail)
+        else:
+            invalid_records.append(
+                {
+                    "url": raw,
+                    "requested_url": raw,
+                    "source_domain": "",
+                    "success": False,
+                    "status_code": None,
+                    "title": "",
+                    "markdown": "",
+                    "markdown_mode": "fit" if fit else "raw",
+                    "char_count": 0,
+                    "word_count": 0,
+                    "truncated": False,
+                    "file": "",
+                    "error": detail,
+                }
+            )
+
+    first_host = urlparse(valid_urls[0]).netloc if valid_urls else "web_read"
+    target_dir = out_dir or (DEFAULT_RESEARCH_DIR / "web_read" / f"{_today_tag()}_{slugify(first_host)[:42]}")
+    pages_dir = target_dir / "pages"
+    pages_dir.mkdir(parents=True, exist_ok=True)
+
+    crawled: list[dict[str, Any]] = []
+    if valid_urls:
+        fn = crawler_fn or _crawl_urls_with_crawl4ai
+        crawled = fn(valid_urls, fit=fit, timeout_sec=timeout_sec, wait_for=wait_for)
+
+    fetched_at = _utcnow_iso()
+    pages: list[dict[str, Any]] = []
+    for idx, item in enumerate(crawled, 1):
+        final_url = str(item.get("url") or item.get("requested_url") or "")
+        domain = (urlparse(final_url).netloc or "").lower()
+        md_text = str(item.get("markdown") or "").strip()
+        full_len = len(md_text)
+        truncated = False
+        if max_chars > 0 and full_len > max_chars:
+            md_text = md_text[:max_chars].rstrip() + "\n\n[...truncated...]"
+            truncated = True
+        title = str(item.get("title") or "").strip() or _extract_markdown_title(md_text) or domain or f"page_{idx:02d}"
+        success = bool(item.get("success", False))
+        word_count = len(re.findall(r"\S+", md_text))
+        page_file = ""
+        if success and md_text:
+            stem = slugify(f"{domain}_{title}")[:64] or f"page_{idx:02d}"
+            p_path = pages_dir / f"{idx:02d}_{stem}.md"
+            p_path.write_text(
+                "\n".join(
+                    [
+                        f"# {title}",
+                        "",
+                        f"- **URL:** {final_url}",
+                        f"- **Domain:** `{domain}`",
+                        f"- **Fetched At (UTC):** {fetched_at}",
+                        f"- **Status:** {item.get('status_code')}",
+                        f"- **Mode:** `{item.get('markdown_mode') or ('fit' if fit else 'raw')}` · **Words:** {word_count:,} · **Chars:** {full_len:,}",
+                        "",
+                        "---",
+                        "",
+                        md_text,
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            page_file = str(p_path)
+
+        pages.append(
+            {
+                "url": final_url,
+                "requested_url": str(item.get("requested_url") or final_url),
+                "source_domain": domain,
+                "success": success,
+                "status_code": item.get("status_code"),
+                "title": title,
+                "markdown": md_text,
+                "markdown_mode": str(item.get("markdown_mode") or ("fit" if fit else "raw")),
+                "char_count": full_len,
+                "word_count": word_count,
+                "truncated": truncated,
+                "file": page_file,
+                "error": str(item.get("error") or ""),
+            }
+        )
+
+    pages.extend(invalid_records)
+    ok_count = sum(1 for p in pages if p["success"])
+    failed_count = len(pages) - ok_count
+
+    payload: dict[str, Any] = {
+        "generated_at": fetched_at,
+        "mode": "fit" if fit else "raw",
+        "max_chars": max_chars,
+        "total_urls": len(pages),
+        "ok_count": ok_count,
+        "failed_count": failed_count,
+        "out_dir": str(target_dir),
+        "pages": pages,
+    }
+    json_path = target_dir / "web_read_summary.json"
+    json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    md_lines = [
+        "# Primary-Source Web Research Digest (Crawl4AI)",
+        "",
+        f"- **Generated (UTC):** {fetched_at} · **Mode:** `{payload['mode']}` · **Pages:** {ok_count} OK / {failed_count} failed",
+        "",
+    ]
+    for idx, p in enumerate(pages, 1):
+        md_lines.append(f"## {idx}. {p['title'] or p['url']}")
+        md_lines.append(
+            f"- **Source:** {p['url']} (`{p['source_domain'] or 'invalid'}`) · **Status:** {p['status_code']} · **Words:** {p['word_count']:,}"
+        )
+        if p["file"]:
+            md_lines.append(f"- **Saved Page:** `{p['file']}`")
+        if p["error"]:
+            md_lines.append(f"- **Error:** {p['error']}")
+        md_lines.append("")
+        if p["markdown"]:
+            md_lines.append(p["markdown"])
+            md_lines.append("")
+
+    md_path = target_dir / "web_read_digest.md"
+    md_path.write_text("\n".join(md_lines), encoding="utf-8")
+    payload["report_md"] = str(md_path)
+    payload["report_json"] = str(json_path)
+    return payload
+
+
+# ---------------------------------------------------------------------------
 # CLI Entrypoint
 # ---------------------------------------------------------------------------
 
@@ -1399,6 +1671,19 @@ def build_parser() -> argparse.ArgumentParser:
     pc.add_argument("--geo", default="")
     pc.add_argument("--out-dir", default="")
     pc.add_argument("--json", action="store_true")
+
+    pw = sub.add_parser(
+        "web-read",
+        aliases=["crawl"],
+        help="Read primary-source web articles/reports via local Crawl4AI -> clean Markdown & JSON",
+    )
+    pw.add_argument("urls", nargs="+", help="One or more http(s):// URLs to crawl and extract")
+    pw.add_argument("--raw", action="store_true", help="Keep raw Markdown instead of pruned fit_markdown")
+    pw.add_argument("--max-chars", type=int, default=25000, help="Max Markdown chars per page (0 = unlimited, default 25000)")
+    pw.add_argument("--timeout", type=int, default=35, help="Per-page timeout in seconds (default 35)")
+    pw.add_argument("--wait-for", default="", help="Optional CSS selector to wait for on JS-rendered pages")
+    pw.add_argument("--out-dir", default="")
+    pw.add_argument("--json", action="store_true")
 
     return p
 
@@ -1518,6 +1803,37 @@ def main() -> int:
         for cm in res["top_viewer_voices"][:6]:
             console.print(f"  [yellow][{cm['likes']} likes][/yellow] {cm['text'][:140]}")
         return 0
+
+    if args.command in ("web-read", "crawl"):
+        res = run_web_read(
+            args.urls,
+            fit=not args.raw,
+            max_chars=args.max_chars,
+            timeout_sec=args.timeout,
+            wait_for=args.wait_for,
+            out_dir=Path(args.out_dir) if args.out_dir else None,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 0 if res["ok_count"] > 0 else 1
+        tbl = Table(title=f"Crawl4AI Web Read ({res['ok_count']} OK / {res['failed_count']} failed)")
+        tbl.add_column("#", justify="right")
+        tbl.add_column("Status")
+        tbl.add_column("Domain")
+        tbl.add_column("Words", justify="right")
+        tbl.add_column("Title / Error")
+        for idx, p in enumerate(res["pages"], 1):
+            tbl.add_row(
+                str(idx),
+                str(p["status_code"] or ("OK" if p["success"] else "ERR")),
+                p["source_domain"] or "-",
+                f"{p['word_count']:,}",
+                (p["title"] if p["success"] else f"ERR: {p['error']}")[:64],
+            )
+        console.print(tbl)
+        console.print(f"[green]Digest:[/green] {res['report_md']}")
+        console.print(f"[green]JSON:[/green]   {res['report_json']}")
+        return 0 if res["ok_count"] > 0 else 1
 
     return 2
 

@@ -76,8 +76,11 @@ Tuân thủ tuyệt đối `docs\\studio_pipeline_blueprint.md`, `AGENTS.md`, v�
    `& "{UV_PYTHON}" "{STUDIO_CLI}" discover --channel {channel_id} {topic_flag}`
 3. Tự động chọn {batch_count} đề tài gốc xuất sắc nhất, cân bằng trụ cột (`pillar`) và kiểm tra chống trùng bằng:
    `& "{UV_PYTHON}" "{STUDIO_CLI}" check-topic --channel {channel_id} --topic "<topic>" --strict-exit`
-4. Thiết kế Packaging-First theo `.agents/skills/youtube-packaging-director/SKILL.md` (3 tiêu đề A/B bổ trợ Thumbnail, overlap < 35%, không `subline` trên 16:9, không `<` `>`).
-5. Đăng ký ý tưởng vào DB kênh bằng `channel_manager.py --channel {channel_id} add-idea ...` (slug dạng `{stamp}_01`).
+4. Chạy hồ sơ tổng hợp Thị trường + Đối thủ + Comment khán giả (0 API key) để lấy dữ liệu thật cho Hook 0-30s và khoảng trống nội dung:
+   `& "{UV_PYTHON}" "{STUDIO_CLI}" market-intel --channel {channel_id} --topic "<topic>" --pillar "<pillar>"`
+   Đọc `market_intel_dossier.md` vừa tạo để khóa góc khác biệt so với Top SERP và nỗi lo/câu hỏi thật từ comment khán giả.
+5. Thiết kế Packaging-First theo `.agents/skills/youtube-packaging-director/SKILL.md` (3 tiêu đề A/B bổ trợ Thumbnail, overlap < 35%, không `subline` trên 16:9, không `<` `>`).
+6. Đăng ký ý tưởng vào DB kênh bằng `channel_manager.py --channel {channel_id} add-idea ...` (slug dạng `{stamp}_01`).
 KHÔNG hỏi ý kiến người dùng — tự chốt đề tài tốt nhất theo dữ liệu.""",
     schema=ideation_schema,
     role=f"Autopilot Strategist ({channel_id})",

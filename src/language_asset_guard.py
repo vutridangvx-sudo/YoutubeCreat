@@ -99,8 +99,10 @@ def detect_copy_paste_artifacts(field_name: str, text: str, *, is_title: bool = 
             issues.append(
                 f"`{field_name}` dính dấu đầu dòng / nhãn thừa ở đầu câu (`{m.group(0) if m else ''}`) do bôi đen dư."
             )
-        # Detect two Japanese bracketed kickers pasted together: 【...】...【...】
-        if len(re.findall(r"【[^】]+】", text)) >= 2:
+        # Detect two Japanese bracketed kickers pasted together: 【...】...【...】.
+        # A single trailing genre tag (`【スカッとする話】…【朗読】`) is a deliberate title pattern, not a paste.
+        body = re.sub(r"【[^】]+】\s*$", "", text.strip())
+        if len(re.findall(r"【[^】]+】", body)) >= 2:
             issues.append(
                 f"`{field_name}` có từ 2 cụm ngoặc `【...】` trở lên — nghi ngờ copy dính liền 2 phương án tiêu đề!"
             )
@@ -431,11 +433,15 @@ def run_prepublish_parameter_verification(
     warnings: list[str] = []
 
     # 1. Titles: copy-paste artifacts + language purity + Japan mobile length check
+    # (waived for original-fiction story channels, whose 70–100 char 【スカッとする話】 titles are the niche norm)
+    from fiction_guard import is_original_fiction
+
+    skip_ja_mobile_len = is_original_fiction(plan)
     for idx, t in enumerate(title_options, 1):
         fname = f"title_options[{idx}]"
         errors.extend(detect_copy_paste_artifacts(fname, t, is_title=True))
         errors.extend(audit_text_language_purity(fname, t, expected_lang, require_primary_script=True))
-        if expected_lang == "ja" and len(t) > 46:
+        if expected_lang == "ja" and len(t) > 46 and not skip_ja_mobile_len:
             warnings.append(
                 f"`{fname}` tiếng Nhật dài {len(t)} ký tự (> 42 ký tự chuẩn mobile Nhật) — dễ bị cắt trên điện thoại."
             )

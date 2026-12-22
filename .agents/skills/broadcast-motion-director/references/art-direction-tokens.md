@@ -98,3 +98,17 @@ Mọi phân cảnh full-canvas (Remotion lẫn HTML/Playwright) phải ghép đ�
 Khoảng tránh bắt buộc cho chữ nhỏ quan trọng (nguồn dữ liệu, ghi chú pháp lý, nhãn trục nhỏ) để không bị giao diện nền tảng che khuất:
 - **`1080×1920` (Shorts / Reels / TikTok):** Tránh `240px` đáy, `140px` đỉnh và `120px` mép phải (nơi đặt nút Like/Comment).
 - **`1920×1080` (YouTube 16:9):** Tránh `90px` đáy (nơi đặt thanh tua) và `72px` các mép ngoài.
+
+
+---
+
+## 6. Tiết Chế Màu Đỏ `75 / 20 / 5` & Cổng Biểu Đồ Nổi Trên Video Thật
+
+1. **Tỷ lệ màu `75 / 20 / 5` cho mọi kênh:**
+   - **75% trung tính:** nền giấy/than ấm (`#141413`, `#1E1D1B`, `#F7F5F0`) và chữ chính (`#EDE9DF`, `#152233`).
+   - **20% màu nhấn biên tập chủ đạo:** Xanh Cobalt/Navy (`#1D4E89`, `#2E5A88`), Vàng Đồng (`#D8A23A`), Xanh Ngọc/Teal (`#1F6F64`), hoặc Xám Đá (`#767269`). Khi gọi `tactical_graphics.py`, truyền tường minh `accent_rgb` vàng đồng `[216, 162, 58]`, xanh navy `[46, 118, 168]` hoặc xanh ngọc `[52, 168, 134]`.
+   - **Tối đa `≤ 5%` diện tích khung hình & `≤ 25%` số shot đồ họa (tối đa 2 shot liên tiếp) dùng Đỏ Đất (`#C84B31` / `#C4493A`, cấm đỏ neon `#FF0000` / `#EF4444`):** chỉ đánh dấu đúng 1 điểm sụt giảm/rủi ro thật sự (1 cột đỉnh rủi ro, 1 dấu X, 1 mũi tên gãy).
+2. **Khóa khuôn kênh tài liệu lớn & 1 ý/khung:** Bám bố cục kiểm chứng (*NHK Special*, *Nikkei Visual Data*, *Vox*, *The Economist*, *Bloomberg Originals*): đường kẻ `1–2px`, bo góc `2–6px`, vào gọn `0.3–0.45s` → đứng vững cho mắt đọc → ra gọn.
+3. **Chart-vs-Video Meaningfulness Gate & Video-Backed Overlay Only:**
+   - Chỉ vẽ biểu đồ khi video thật không tự truyền tải được quan hệ số liệu: so sánh `≥ 2` đại lượng cùng đơn vị gốc `0`, tỷ trọng `100%`, xu hướng `≥ 3` mốc thời gian, hoặc bản đồ địa lý. Với **1 con số đơn lẻ** (vd: *"21 tháng"*, *"lãi vay 20%"*), dùng B-roll quay thật (+ `reticle_stat` / `spec_counter` gọn nếu cần), cấm chế dãy ô vuông/thanh tiến độ trang trí.
+   - Trừ bản đồ `map_zoom` và kênh `explainer_motion_2d`, mọi biểu đồ dữ liệu trên kênh Video-First bắt buộc xuất ở dạng nổi RGBA trên B-roll thật (`kinetic_overlay` + `"theme": "transparent_overlay"`, kèm `"bg_blur": true` khi nền rối), không tách riêng thành slide nền đặc (`source_gfx_*.mp4` / `synthetic_card: true`).

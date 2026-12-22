@@ -4,9 +4,10 @@ description: >-
   Quản lý danh mục đa kênh YouTube của D:\social-video-pipeline cho Claude: xem tổng quan mọi kênh
   (đã đăng / MP4 chờ đăng / ý tưởng / quota trụ cột), chọn kênh & tập làm tiếp, định tuyến chủ đề vào
   đúng kênh (Topic-First, routing_lock), điều phối 7 giai đoạn studio_pipeline.py kèm đúng skill dùng
-  chung + skill kênh, ghi nhận đã đăng, chạy autopilot an toàn. Dùng khi người dùng hỏi "hôm nay làm
-  kênh nào", "tổng quan các kênh", "chủ đề này hợp kênh nào", "làm tập mới cho <kênh>", "đã đăng
-  video", "lịch đăng", hoặc bất kỳ việc gì chạm tới nhiều kênh cùng lúc.
+  chung + skill kênh, ghi nhận đã đăng, chạy autopilot an toàn, và chế độ AUTORUN tự chạy liên tục
+  từ tìm chủ đề → kịch bản → review → săn B-roll → dựng → QA → khóa sổ cho autopilot đăng. Dùng khi
+  người dùng hỏi "hôm nay làm kênh nào", "tổng quan các kênh", "chủ đề này hợp kênh nào", "làm tập mới
+  cho <kênh>", "đã đăng video", "lịch đăng", "chạy tự động", "autorun", hoặc khi tác vụ định kỳ gọi.
 ---
 
 # YouTube Channel Manager (`youtube-channel-manager`)
@@ -24,8 +25,9 @@ lệnh CLI và đúng skill chuyên môn. Luật gốc: [`AGENTS.md`](../../../A
 - **Lệnh chạy chuẩn (PowerShell):** `uv run python src/studio_pipeline.py <lệnh> ...`. Bảng Rich bị cắt
   cột ở terminal hẹp → ưu tiên cờ `--json`, hoặc đặt `$env:COLUMNS=220` trước lệnh.
 - **Đọc file tiếng Nhật/Ba Lan/Đức** bằng công cụ Read (UTF-8); `Get-Content` không `-Encoding UTF8` sẽ ra mojibake.
-- **Hành động hướng ra ngoài** (upload YouTube, trả lời bình luận, đăng Community, ghi Notion) cần
-  người dùng đồng ý rõ ràng trong phiên trước khi chạy thật.
+- **Hành động hướng ra ngoài** (upload YouTube, trả lời bình luận, đăng Community) cần người dùng đồng ý
+  rõ ràng trong phiên, **trừ** khi họ đã bật lịch autopilot Windows (khi đó lịch + `review-policy` là sự
+  cho phép thường trực; Claude không tự bật/tắt các thiết lập này).
 
 ## 1. Bảng điều khiển danh mục (Portfolio Check)
 
@@ -61,6 +63,9 @@ Khi có chủ đề/URL tham chiếu mà chưa rõ kênh:
    Không khớp rõ kênh nào → đánh dấu `NEW_CHANNEL_OR_SKIP`, **không ép**.
 4. Kiểm chứng: `check-topic --channel <id> --topic "..." [--pillar ...] [--ref-url ...] --strict-exit`
    → `topic-audit --channel <id> --topic "..." --json`.
+   - **Cổng chống trùng chủ đề 3 chốt (chặn cứng tự động tại `check-topic`, `gate-draft`, và `gate-plan`/`build`):**
+     - Chặn `BLOCKED_DUPLICATE` nếu: trùng `reference_source_url`, độ trùng chủ đề `≥ 45%` với tập đã đăng / bản thảo / `script_plan.json` / ý tưởng trên kênh, trùng slug `≥ 60%`, trùng chủ thể cụ thể + góc gần `≥ 30%`, hoặc trùng nặng `≥ 55%` với kênh anh em cùng `target_market`.
+     - Nếu chủ động làm phần tiếp theo / góc tiếp cận hoàn toàn mới trên cùng chủ thể cụ thể (`sim < 45%`), bắt buộc khai báo `distinct_angle_justification` (`≥ 30` ký tự) trong `script_draft.json` & `script_plan.json`.
 5. Ý tưởng mượn từ thị trường khác (`VI → JA/PL/DE`...) chỉ mượn ý/hook; số liệu kiểm chứng lại từ nguồn sơ cấp.
 
 ## 4. Chạy một tập (7 giai đoạn) — lệnh ↔ skill cần nạp
@@ -124,7 +129,47 @@ Lệnh dưới đây là `uv run python src/youtube_publisher.py <lệnh> --json
 - Sửa code/config → chạy `validate-configs --strict-exit` và `garden --run-tests`, báo kết quả thật.
 - Lỗi lặp lần 1–2: sửa cục bộ + ghi `WATCHING` trong `data/gardener_ledger.json`; không thêm luật mới vào `AGENTS.md`.
 
-## 8. Kết thúc phiên
+## 8. Chế độ AUTORUN (tự chạy end-to-end)
+
+Phân vai: **Claude = sản xuất** (chủ đề → MP4 đã khóa sổ); **autopilot Windows task = phân phối**
+(`tools/install_autopilot_schedule.ps1`: đối soát, upload theo `review-policy`/lịch kênh, bình luận,
+`decide-production`). AUTORUN không tự upload; tập xong `publish_sync` sẽ nằm ở `await_upload` cho autopilot.
+
+**Vòng lặp mỗi lần chạy** (mặc định tối đa 2 việc nặng / lần):
+
+1. Kiểm tra `data/AUTORUN_PAUSED` (có → dừng, báo lý do). `validate-configs --strict-exit` FAIL → dừng.
+2. `studio_pipeline.py autorun --json --limit 5` → danh sách `actions` (đã xếp ưu tiên: kênh ít đường băng
+   trước, tập gần đích trước) + `blocked` (`needs_human`). Đọc `skills` của từng việc trước khi làm.
+3. Làm việc đầu danh sách theo **giao thức giai đoạn** bên dưới, chạy đúng `commands` gợi ý.
+4. Ghi sổ sau mỗi việc: `uv run python src/episode_autorun.py record --key <key> --stage <stage> --result ok|fail --note "<lỗi ngắn>"`.
+   Thất bại 2 lần cùng giai đoạn → tự chuyển `needs_human`, bỏ qua ở lần sau (gỡ: `episode_autorun.py reset --key ...`).
+5. Chạy lại bước 2, tiếp tục tới khi hết quota việc của lần chạy.
+
+**Giao thức giai đoạn** (`stage` → việc Claude làm):
+
+| stage | Việc làm | Xong khi |
+|---|---|---|
+| `new_episode` | Chạy `commands` (inventory/status/discover), chọn 1 chủ đề theo mục 3 (đủ 3 nhãn, `check-topic --strict-exit` PASS, `topic-audit`), tạo `runs/<id>/epNN_<slug>/` (NN = số kế tiếp của kênh), rồi làm tiếp `write_script` | có thư mục tập + chủ đề đã kiểm |
+| `write_script` | Theo skill kênh + `youtube-packaging-director` + `hook-machine`: `script_draft.json` (≥3 `title_options`, hook 30s, kết 2 nhịp), `bilingual_review.md`, file `.md` tiền tố `routing_lock.script_md_prefix` nếu có; số liệu ≥2–3 nguồn độc lập | `script_draft.json` tồn tại |
+| `script_review` | Agent độc lập (mục 4) chạy `script-review-director` → `script_review_report.md`. `REVISE_REQUIRED` → tác giả sửa, review lại (tối đa 2 vòng) | `Status: PASSED` + `gate-draft --autopilot` PASS |
+| `hunt` | Chạy `commands`; soi 100% contact sheet bằng Read; nguồn chỉ vào `sources/` của tập | `shot_sheet.json` / `approved_sources.json` |
+| `compose_plan` | `script_plan.json` theo `shot-visual-director` + `broadcast-motion-director` (`spoken_anchor`, `kinetic_overlay`, tỷ lệ archetype) | `script_plan.json` |
+| `gate_plan` | `gate-plan` → Agent độc lập chấm 100% `blind_verify_sheet_*.jpg` → `verify_sheets/blind_qa_verdict.json` (kèm `plan_shots_hash`); shot FAIL → sửa qua `plan-delta` → chấm lại | `gate-plan --require-blind-qa` PASS |
+| `build` | `build` (chạy nền, lâu) → Read `thumbnail_*.jpg` (Squint Test 160×90) + `qa_preview_sheet.jpg` | MP4 + `qa_report.json` passed |
+| `fix_qa` | Đọc `qa_report.json`, vá đúng shot lỗi (`plan-delta`), build lại (cache giữ phần không đổi) | `qa_report.json` passed |
+| `companion` | Chạy `commands` (`social_posts.md`, scaffold Short nếu kênh `required`) | `social_posts.md` |
+| `publish_sync` | Chạy `commands` + đồng bộ Notion (điểm kích hoạt 2 của playbook) | tập ở `await_upload` |
+
+**Dừng & chuyển người (ghi `--result fail` kèm lý do rõ):** cần đăng nhập/OAuth/CAPTCHA; kênh
+`approval_gate: two_stage_human` chờ `approve-brief`; nghi vấn pháp lý/bản quyền/chủ quyền bản đồ; guard
+chặn cứng mà sửa 2 lần không qua. **Không bao giờ** dùng `--skip-compliance`/`--skip-post-qa` trong AUTORUN.
+
+Loại 1 kênh khỏi AUTORUN: `pipeline_profile.autorun: false` trong JSON kênh. Tạm dừng tất cả: tạo `data/AUTORUN_PAUSED`.
+
+**Báo cáo cuối lần chạy:** ghi `data/autorun_report_latest.md` (việc đã làm theo kênh, lệnh/cổng PASS-FAIL,
+đường dẫn tập, danh sách `needs_human`) và cập nhật callout Notion theo playbook nếu Notion khả dụng.
+
+## 9. Kết thúc phiên
 
 Tóm tắt theo kênh: việc đã làm, file/run tạo ra (đường dẫn), cổng đã PASS/FAIL, việc còn chờ người dùng
 (duyệt brief, đăng video, đồng ý upload).

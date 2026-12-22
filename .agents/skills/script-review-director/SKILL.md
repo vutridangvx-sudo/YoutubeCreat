@@ -37,7 +37,8 @@ Chạy **ngay sau khi hoàn tất viết bản thảo kịch bản** và **trư�
 
 Yêu cầu Subagent chấm điểm (`0–100`) và soi lỗi chi tiết theo **5 Trục Bắt Buộc**:
 
-1. **Logic & Khớp Câu Mở Ý (25 điểm):**
+1. **Logic, Độ Mới Chủ Đề & Khớp Câu Mở Ý (25 điểm):**
+   - **Chống trùng chủ đề (Topic Duplication Check):** Đối chiếu chủ đề, chủ thể/sự kiện cốt lõi và góc phân tích của bản thảo với danh sách tập đã đăng / đang làm của kênh (`studio_pipeline.py inventory --channel <id>`). Nếu lặp lại cùng vụ việc/doanh nghiệp/luận điểm mà không có góc tiếp cận mới rõ rệt (hoặc không khai báo `distinct_angle_justification >= 30` ký tự) → gắn lỗi **`Critical`** (`REVISE_REQUIRED`) ngay.
    - Câu mở ý (Topic Sentence) có khớp với dẫn chứng liền sau không? Có nhảy cóc nhân–quả, mâu thuẫn giữa các hồi, hoặc lặp lại cùng 1 luận điểm ở 2 cảnh khác nhau không?
    - **Chống cắt cộc cơ học trên kịch bản Short (`short_9x16`):** Kiểm tra kỹ xem bản Short có bị nén cơ học kiểu gạch đầu dòng khiến mất cầu nối *"vì sao → dẫn tới điều gì"*, nhảy cóc từ số liệu sang kết luận mà bỏ mất cơ chế giải thích, hoặc làm câu nói bị cụt ý không. Theo nguyên tắc `Content-First Duration`, **không ép khung cứng `60s`**: hoặc cắt bỏ hẳn nhánh phụ để đi sâu trọn vẹn 1 trục cốt lõi, hoặc giữ đủ mạch nhân–quả tự nhiên (`~85–115s`, vẫn chuẩn Shorts `<= 180s`).
    - Với `goc_nhin_vu`: có giữ đúng luận điểm gốc (`vu_raw_thesis`) và ngôi xưng `"tôi"` sắc sảo, không bị loãng thành văn thuyết minh bách khoa vô danh không?
@@ -66,7 +67,7 @@ Yêu cầu Subagent chấm điểm (`0–100`) và soi lỗi chi tiết theo **5
 ### Bước 2 — Phân Cấp Lỗi & Bắt Buộc Tự Vá Trước Khi Qua Cổng
 
 Subagent phân loại mọi phát hiện theo 3 mức:
-- **`Critical`** *(sai sự thật/phép tính, mâu thuẫn số liệu, lệch luận điểm gốc, vi phạm pháp lý/chủ quyền, hỏng logic nặng)* -> **Chặn cứng (`REVISE_REQUIRED`)**.
+- **`Critical`** *(trùng chủ đề/chủ thể cốt lõi với tập đã làm hoặc đang làm trên kênh mà không có góc phân tích mới, sai sự thật/phép tính, mâu thuẫn số liệu, lệch luận điểm gốc, vi phạm pháp lý/chủ quyền, hỏng logic nặng)* -> **Chặn cứng (`REVISE_REQUIRED`)**.
 - **`High`** *(hook 0–30s yếu/lê thê, 0–5s không khớp lời hứa Tiêu đề–Thumbnail, thiếu open loop trước mốc 30s, câu mở ý lệch dẫn chứng, nén/cắt cộc cơ học ở Short làm đứt mạch nhân–quả hoặc cụt ý, lặp ý nặng, câu đọc hụt hơi TTS, mùi AI/văn dịch lộ rõ, tiêu đề–thumbnail lặp chữ hoặc hứa hão)* -> **Chặn cứng (`REVISE_REQUIRED`)**.
 - **`Medium`** *(tối ưu câu chữ/nhịp chuyển nhỏ)* -> Khuyến nghị sửa gọn.
 

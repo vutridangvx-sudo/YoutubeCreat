@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      /* 発明記録 Hatsumei Kiroku v1 — chapter / era card (one per act break).
+         Props: chapter_no ("第三章"), year ("1989"), place ("名古屋大学 赤崎研究室"), title ("1500回目の結晶"),
+                image_path (background plate), credit */
+      @font-face {
+        font-family: "HatsumeiSerif";
+        src: url("assets/fonts/NotoSerifJP-Bold.ttf") format("truetype"), local("Yu Mincho Demibold"),
+          local("YuMincho-Demibold"), local("Yu Mincho"), local("MS PMincho");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BarlowCondensed";
+        src: url("assets/fonts/BarlowCondensed-Bold.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-500.ttf") format("truetype");
+        font-weight: 500;
+        font-display: block;
+      }
+      :root {
+        --sumi: #141413;
+        --washi: #f2ede3;
+        --kin: #d8a23a;
+        --muted: rgba(242, 237, 227, 0.68);
+        --serif: "HatsumeiSerif", "Yu Gothic", "YuGothic", "Meiryo", sans-serif;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body, #root {
+        width: {{WIDTH}}px; height: {{HEIGHT}}px; overflow: hidden;
+        background: var(--sumi); color: var(--washi); font-family: "Yu Gothic", "Meiryo", sans-serif;
+      }
+      #root { position: relative; }
+      .plate { position: absolute; inset: 0; overflow: hidden; }
+      .plate img {
+        position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+        filter: grayscale(0.85) sepia(0.25) contrast(1.1) brightness(0.5); will-change: transform;
+      }
+      .shade {
+        position: absolute; inset: 0;
+        background: linear-gradient(90deg, rgba(20, 20, 19, 0.92) 0%, rgba(20, 20, 19, 0.7) 46%, rgba(20, 20, 19, 0.35) 100%);
+      }
+      .grain {
+        position: absolute; inset: -60px; pointer-events: none; opacity: 0.09; mix-blend-mode: overlay;
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+      }
+      .block { position: absolute; left: 150px; top: 50%; transform: translateY(-58%); }
+      .vertical-canvas .block { left: 72px; right: 72px; top: 40%; }
+      .chapter {
+        display: flex; align-items: center; gap: 18px; font-family: var(--serif); font-size: 34px;
+        letter-spacing: 0.3em; color: var(--kin);
+      }
+      .chapter-rule { width: 64px; height: 2px; background: var(--kin); transform-origin: left center; }
+      .year {
+        font-family: "BarlowCondensed", "IBMPlexMono", monospace; font-weight: 700; font-size: 250px;
+        line-height: 0.95; letter-spacing: 0.02em; margin-top: 18px; color: transparent;
+        -webkit-text-stroke: 2px rgba(242, 237, 227, 0.9);
+        display: flex;
+      }
+      .vertical-canvas .year { font-size: 220px; }
+      .year .d { display: inline-block; overflow: hidden; height: 1em; }
+      .year .d span { display: block; }
+      .year-wrap { position: relative; }
+      .title {
+        font-family: var(--serif); font-size: 76px; font-weight: 700; letter-spacing: 0.1em; line-height: 1.3;
+        margin-top: 26px; max-width: 1200px;
+      }
+      .vertical-canvas .title { font-size: 72px; max-width: 940px; }
+      .title .ch { display: inline-block; }
+      .place {
+        margin-top: 22px; font-size: 28px; font-weight: 700; color: var(--muted); letter-spacing: 0.12em;
+        display: flex; align-items: center; gap: 14px;
+      }
+      .place-dot { width: 10px; height: 10px; background: var(--kin); transform: rotate(45deg); }
+      .credit {
+        position: absolute; right: 40px; top: 30px; font-family: "IBMPlexMono", monospace; font-size: 15px;
+        color: rgba(242, 237, 227, 0.5);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="{{DURATION}}" data-width="{{WIDTH}}" data-height="{{HEIGHT}}">
+      <div class="plate" id="plate"><img id="photo" src="" alt="" /></div>
+      <div class="shade"></div>
+      <div class="grain" id="grain"></div>
+      <div class="block">
+        <div class="chapter" id="chapter-row"><span class="chapter-rule" id="chapter-rule"></span><span id="chapter"></span></div>
+        <div class="year-wrap" id="year-wrap">
+          <div class="year" id="year"></div>
+        </div>
+        <div class="title" id="title"></div>
+        <div class="place" id="place-row"><span class="place-dot"></span><span id="place"></span></div>
+      </div>
+      <div class="credit" id="credit" data-readcheck="pass"></div>
+    </div>
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      window.__timelines = window.__timelines || {};
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 4.5;
+      const W = Number("{{WIDTH}}") || 1920;
+      const H = Number("{{HEIGHT}}") || 1080;
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s).replace(/[<>&]/g, "");
+      if (H > W) $("root").classList.add("vertical-canvas");
+
+      const src = props.image_data_uri || props.image_url || "";
+      if (src) $("photo").src = src;
+      $("chapter").textContent = String(props.chapter_no || "");
+      if (!$("chapter").textContent.trim()) $("chapter-row").style.display = "none";
+      $("place").textContent = String(props.place || "");
+      if (!$("place").textContent.trim()) $("place-row").style.display = "none";
+      $("credit").textContent = String(props.credit || "");
+
+      const year = String(props.year || "").trim();
+      if (year) {
+        // Each digit rolls in from a short counter strip (e.g. 1989: 9 rolls 4→9).
+        $("year").innerHTML = Array.from(year)
+          .map((c, i) => {
+            if (!/[0-9]/.test(c)) return `<span class="d"><span>${esc(c)}</span></span>`;
+            const n = Number(c);
+            const seq = [];
+            for (let k = 5; k >= 1; k--) seq.push((n - k + 10) % 10);
+            seq.push(n);
+            return `<span class="d"><span class="roll" data-len="${seq.length}">${seq.map((v) => `<span>${v}</span>`).join("")}</span></span>`;
+          })
+          .join("");
+      } else {
+        $("year-wrap").style.display = "none";
+      }
+      const title = String(props.title || "");
+      $("title").innerHTML = Array.from(title).map((c) => `<span class="ch">${c === " " ? "&nbsp;" : esc(c)}</span>`).join("");
+
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#photo", { scale: 1.12, xPercent: 2 }, { scale: 1.04, xPercent: -2, duration: dur, ease: "sine.inOut" }, 0);
+      const steps = Math.max(1, Math.round(dur * 12));
+      for (let i = 0; i < steps; i++) tl.set("#grain", { x: ((i * 37) % 60) - 30, y: ((i * 53) % 60) - 30 }, i / 12);
+      tl.fromTo("#chapter-rule", { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "power3.out" }, 0.2);
+      tl.fromTo("#chapter", { opacity: 0, x: -12 }, { opacity: 1, x: 0, duration: 0.45, ease: "power2.out" }, 0.35);
+      document.querySelectorAll(".roll").forEach((el, i) => {
+        const len = Number(el.dataset.len);
+        tl.to(el, {color:"#f2ede3", duration:0.38, ease:"power2.out"}, 1.35+i*0.12);
+        tl.fromTo(el, { yPercent: 0 }, { yPercent: -100 * (len - 1) / len, duration: 0.9 + i * 0.12, ease: "power3.out" }, 0.45);
+      });
+      tl.fromTo("#title .ch", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.5, stagger: 0.06, ease: "power2.out" }, 1.1);
+      tl.fromTo("#place-row", { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "power2.out" }, 1.9);
+      tl.set({}, {}, dur);
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

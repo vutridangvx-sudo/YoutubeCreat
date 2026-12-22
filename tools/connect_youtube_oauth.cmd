@@ -11,9 +11,12 @@ echo   4. kosmos_nauka_pl     (@CiszaKosmosuPL - Vu tru Ba Lan)
 echo   5. mapa_ekonomii_pl    (@MapaEkonomiiPL - Ban do Ba Lan)
 echo   6. goc_nhin_vu         (@gocnhinvu - Viet Nam)
 echo   7. kosmos_wissen_de    (@StilleDesKosmosDE - Vu tru Duc)
-echo   8. klartext_kasse_de   (@KlartextKasseDE - Kinh te & Tieu dung Duc)
+echo   8. klartext_kasse_de   (@KlartextKasseDE - Kinh te ^& Tieu dung Duc)
+echo   9. otonano_tomoshibi_jp (@OtonaNoTomoshibi - Truyen doc Nhat)
+echo  10. doboku_shikumi_jp   (@NihonNoHatsumei - Phat minh Nhat)
+echo  11. saida_simri_ko      (@saida_simri_ko - Tam ly hoc Han Quoc)
 echo ===============================================================
-set /p choice="Nhap so thu tu kenh can cap quyen (1-8): "
+set /p choice="Nhap so thu tu kenh can cap quyen (1-11): "
 
 set CHANNEL=
 if "%choice%"=="1" set CHANNEL=hokai_keizai_jp
@@ -24,6 +27,9 @@ if "%choice%"=="5" set CHANNEL=mapa_ekonomii_pl
 if "%choice%"=="6" set CHANNEL=goc_nhin_vu
 if "%choice%"=="7" set CHANNEL=kosmos_wissen_de
 if "%choice%"=="8" set CHANNEL=klartext_kasse_de
+if "%choice%"=="9" set CHANNEL=otonano_tomoshibi_jp
+if "%choice%"=="10" set CHANNEL=doboku_shikumi_jp
+if "%choice%"=="11" set CHANNEL=saida_simri_ko
 
 if "%CHANNEL%"=="" (
     echo Lua chon khong hop le.

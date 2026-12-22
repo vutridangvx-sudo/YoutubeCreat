@@ -121,6 +121,69 @@ class TestResearchIntel(unittest.TestCase):
         self.assertEqual(args_c.channel, "goc_nhin_vu")
         self.assertEqual(args_c.topic, "ngân hàng cắt giảm nhân sự")
 
+        args_w = parser.parse_args(["research-web", "https://example.com", "--raw", "--max-chars", "5000"])
+        self.assertEqual(args_w.command, "research-web")
+        self.assertEqual(args_w.urls, ["https://example.com"])
+        self.assertTrue(args_w.raw)
+        self.assertEqual(args_w.max_chars, 5000)
+
+        ri_parser = ri.build_parser()
+        ri_w1 = ri_parser.parse_args(["web-read", "https://example.com"])
+        self.assertEqual(ri_w1.command, "web-read")
+        ri_w2 = ri_parser.parse_args(["crawl", "https://example.com", "--json"])
+        self.assertEqual(ri_w2.command, "crawl")
+        self.assertTrue(ri_w2.json)
+
+    def test_web_read_validation_truncation_and_artifacts(self):
+        self.assertTrue(ri._validate_web_url("https://example.com/report")[0])
+        self.assertFalse(ri._validate_web_url("file:///C:/Windows/win.ini")[0])
+        self.assertFalse(ri._validate_web_url("javascript:alert(1)")[0])
+        self.assertFalse(ri._validate_web_url("not-a-url")[0])
+
+        def fake_crawler(urls, *, fit=True, timeout_sec=35, wait_for=""):
+            self.assertEqual(urls, ["https://example.com/a", "https://example.com/fail"])
+            return [
+                {
+                    "url": "https://example.com/a",
+                    "requested_url": "https://example.com/a",
+                    "success": True,
+                    "status_code": 200,
+                    "title": "Q4 Macro Report",
+                    "markdown": "# Q4 Macro Report\n\n" + ("GDP grew 6.5% year-over-year. " * 20),
+                    "markdown_mode": "fit" if fit else "raw",
+                    "error": "",
+                },
+                {
+                    "url": "https://example.com/fail",
+                    "requested_url": "https://example.com/fail",
+                    "success": False,
+                    "status_code": 404,
+                    "title": "",
+                    "markdown": "",
+                    "markdown_mode": "fit" if fit else "raw",
+                    "error": "HTTP 404",
+                },
+            ]
+
+        with tempfile.TemporaryDirectory() as td:
+            res = ri.run_web_read(
+                ["https://example.com/a", "https://example.com/a", "https://example.com/fail", "ftp://bad.example/x"],
+                fit=True,
+                max_chars=120,
+                out_dir=Path(td),
+                crawler_fn=fake_crawler,
+            )
+            self.assertEqual(res["total_urls"], 3)
+            self.assertEqual(res["ok_count"], 1)
+            self.assertEqual(res["failed_count"], 2)
+            self.assertTrue(Path(res["report_md"]).is_file())
+            self.assertTrue(Path(res["report_json"]).is_file())
+            p0 = res["pages"][0]
+            self.assertTrue(p0["truncated"])
+            self.assertIn("[...truncated...]", p0["markdown"])
+            self.assertTrue(Path(p0["file"]).is_file())
+            self.assertEqual(res["pages"][2]["error"], "Unsupported URL scheme: ftp")
+
     def test_filter_clean_viewer_comments_and_lang_geo(self):
         hl_vi, gl_vi = ri._resolve_lang_geo(channel_id="goc_nhin_vu")
         self.assertEqual((hl_vi, gl_vi), ("vi", "VN"))

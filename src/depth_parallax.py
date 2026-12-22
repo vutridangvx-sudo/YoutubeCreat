@@ -22,7 +22,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,7 @@ from PIL import Image, ImageFilter
 
 from hw_accel import video_encode_args
 from motion_tokens import smoothstep_ease
+from rust_render_bridge import is_rust_render_ready, render_rust_depth_parallax_mp4
 
 SUPPORTED_CAMERA_MOVES = frozenset(
     {"push_in", "pull_out", "dolly_left", "dolly_right", "truck_left", "truck_right", "orbit_subtle", "pedestal_up"}
@@ -164,13 +167,70 @@ def render_depth_parallax_mp4(
     depth_map_path: Path | None = None,
     add_grain: bool = True,
     use_subject_mask: bool = False,
+    backend: str = "auto",
+    shutter_angle_deg: float = 180.0,
+    shutter_samples: int = 3,
 ) -> dict[str, Any]:
-    """Render a smooth 2.5D depth-parallax MP4 directly via vectorized NumPy warp + FFmpeg."""
+    """Render a smooth 2.5D depth-parallax MP4 (Zero-Shimmer Rust Subpixel Bilinear + 180° Motion Blur fast-path)."""
     move = (camera_move or "push_in").strip().lower()
     if move not in SUPPORTED_CAMERA_MOVES:
         move = "push_in"
     cw, ch = canvas_size
     n_frames = max(2, int(round(duration_sec * fps)))
+
+    selected = (os.environ.get("STUDIO_PARALLAX_BACKEND") or backend or "auto").strip().lower()
+    if selected in ("auto", "rust"):
+        rust_ok, _ = is_rust_render_ready(auto_build=False)
+        if rust_ok or selected == "rust":
+            temp_depth_png: Path | None = None
+            effective_depth_path = depth_map_path
+            depth_label_override: str | None = None
+            try:
+                if use_subject_mask and (depth_map_path is None or not Path(depth_map_path).is_file()):
+                    with Image.open(image_path) as im_in:
+                        rgb_im = im_in.convert("RGB")
+                        hybrid_d, d_lbl = _estimate_depth_map_with_source(
+                            rgb_im,
+                            depth_map_path=None,
+                            use_subject_mask=True,
+                        )
+                    depth_label_override = d_lbl
+                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                        temp_depth_png = Path(tf.name)
+                    Image.fromarray(np.clip(hybrid_d * 255.0, 0, 255).astype(np.uint8), mode="L").save(
+                        temp_depth_png
+                    )
+                    effective_depth_path = temp_depth_png
+
+                rust_rep = render_rust_depth_parallax_mp4(
+                    image_path,
+                    out_mp4,
+                    duration_sec=duration_sec,
+                    fps=fps,
+                    canvas_size=canvas_size,
+                    camera_move=move,
+                    parallax_strength=parallax_strength,
+                    zoom_amount=zoom_amount,
+                    depth_map_path=effective_depth_path,
+                    add_grain=add_grain,
+                    shutter_angle_deg=shutter_angle_deg,
+                    shutter_samples=shutter_samples,
+                )
+                return {
+                    "out_mp4": str(out_mp4.resolve()),
+                    "image_path": str(image_path.resolve()),
+                    "camera_move": move,
+                    "duration_sec": duration_sec,
+                    "fps": fps,
+                    "frames": int(rust_rep.get("frames", n_frames)),
+                    "canvas_size": list(canvas_size),
+                    "depth_source": depth_label_override or str(rust_rep.get("depth_source", "rust_synthetic_multi_cue")),
+                    "engine": "rust_render_core_bilinear_180deg",
+                    "effective_fps": rust_rep.get("effective_fps", 0.0),
+                }
+            finally:
+                if temp_depth_png is not None:
+                    temp_depth_png.unlink(missing_ok=True)
 
     # Overscan canvas by 10% so parallax displacement never exposes black borders
     pad_scale = 1.10

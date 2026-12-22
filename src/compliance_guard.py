@@ -289,6 +289,11 @@ _CLEARED_DOMAINS = (
 )
 
 
+def restricted_cc(license_str: str) -> bool:
+    return bool(re.search(r"\b(?:nc|nd|non[ -]?commercial|no[ -]?deriv(?:s|atives)?)\b",
+                          license_str or "", re.I))
+
+
 def _is_cleared_license(
     license_str: str = "",
     url: str = "",
@@ -296,6 +301,8 @@ def _is_cleared_license(
     source_type: str = "",
     manifest: dict[str, Any] | None = None,
 ) -> bool:
+    if restricted_cc(license_str):
+        return False
     st = str(source_type or "").strip().lower()
     if st == "synthetic_card" or st.startswith("synthetic"):
         return True
@@ -345,6 +352,8 @@ def audit_source_candidates(
         track = (c.get("track") or "").strip()
         artist = (c.get("artist") or "").strip()
         cleared_lic = _is_cleared_license(lic, url=url, channel=channel, source_type=src_type)
+        if restricted_cc(lic):
+            reasons.append("CC NC/ND — cần xác minh quyền thương mại và chỉnh sửa riêng.")
 
         if sid in used_ids:
             reasons.append(f"Video nguồn ({sid}) đã từng được sử dụng trên kênh.")
@@ -361,8 +370,10 @@ def audit_source_candidates(
         elif PHONE_CONTACT_RE.search(blob) and any(h in blob for h in STOCK_CONTEXT_HINTS):
             ph = PHONE_CONTACT_RE.search(blob).group(0)
             reasons.append(f"Phát hiện số điện thoại bán footage/chèn watermark ('{ph}') trong metadata nguồn — CẤM lấy!")
-        if 0 < dur < 12:
+        if not cleared_lic and 0 < dur < 12:
             reasons.append(f"Video gốc quá ngắn ({dur:.1f}s < 12s) — trích xuất sẽ vượt ngưỡng Fair Use.")
+        elif cleared_lic and 0 < dur < 2.5:
+            reasons.append(f"Clip tư liệu mở quá ngắn ({dur:.1f}s < 2.5s) — không đủ độ dài dựng B-roll.")
 
         if track or artist:
             score -= 10
@@ -520,12 +531,37 @@ _MULTI_MARKET_WEAK_OPENERS_RE = re.compile(
 
 _OUTRO_BEGGING_CLICHES_RE = re.compile(
     r"(?:"
-    r"bấm\s+like\s+và\s+đăng\s+ký|"
     r"nhấn\s+chuông\s+thông\s+báo|"
-    r"チャンネル登録と高評価|"
-    r"nie\s+zapomnij\s+zasubskrybować|"
-    r"vergiss\s+nicht\s+zu\s+abonnieren|"
-    r"don['’]t\s+forget\s+to\s+like\s+and\s+subscribe"
+    r"bấm\s+like\s+share\s+(?:và\s+)?ấn\s+chuông|"
+    r"高評価と通知ベル|"
+    r"좋아요와\s*알림\s*설정|"
+    r"zostawić\s+łapki\s+w\s+górę\s+i\s+dzwoneczek|"
+    r"glocke\s+aktivieren\s+und\s+daumen\s+hoch|"
+    r"smash\s+that\s+like\s+button"
+    r")",
+    flags=re.IGNORECASE | re.UNICODE,
+)
+
+_OUTRO_THANK_CTA_RE = re.compile(
+    r"(?:"
+    r"cảm\s+ơn|bình\s+luận|đăng\s+ký|bấm\s+thích|nút\s+thích|"
+    r"ありがとう|コメント|チャンネル登録|高評価|"
+    r"감사|댓글|구독|좋아요|"
+    r"dziękuj|komentarz|subskryb|łapk\w*\s+w\s+górę|"
+    r"danke|komment|abonnier|daumen\s+hoch|"
+    r"thank\s+you|comment|subscribe"
+    r")",
+    flags=re.IGNORECASE | re.UNICODE,
+)
+
+_OUTRO_VALUE_LIKE_RE = re.compile(
+    r"(?:"
+    r"\b(?:bấm|nhấn)\s+(?:nút\s+)?(?:thích|like)\b|để\s+lại\s+1?\s*like|"
+    r"高評価|いいね|"
+    r"좋아요|"
+    r"łapk\w*\s+w\s+górę|kciuk\w*\s+w\s+górę|"
+    r"daumen\s+hoch|"
+    r"leave\s+a\s+like|hit\s+like"
     r")",
     flags=re.IGNORECASE | re.UNICODE,
 )
@@ -543,7 +579,7 @@ def audit_hook_and_outro_slop(
     disallow_hedging: bool = False,
     already_flagged_vi_hedging: bool = False,
 ) -> dict[str, Any]:
-    """Audit First-30s weak greeting/boilerplate openers and Long 16:9 subscribe-begging outros."""
+    """Audit First-30s weak greeting/boilerplate openers and Long 16:9 outro CTA hygiene."""
     scenes = plan.get("scenes") or []
     first_text = ""
     last_text = ""
@@ -578,16 +614,36 @@ def audit_hook_and_outro_slop(
     outro_match = None if outro_exempt or not last_text else _OUTRO_BEGGING_CLICHES_RE.search(last_text)
     if outro_match:
         warnings.append(
-            f"End-Screen Outro Hygiene ({target_market or 'multi'}): Đoạn kết chứa văn mẫu xin Like/Subscribe "
-            f"('{outro_match.group(0)}') — hãy thay bằng 2 nhịp: Câu hỏi chốt → Mời bình luận/yêu cầu chủ đề + Cảm ơn gọn."
+            f"End-Screen Outro Hygiene ({target_market or 'multi'}): Đoạn kết chứa văn mẫu cầu xin/ép bấm chuông "
+            f"('{outro_match.group(0)}') — hãy giữ giọng lịch sự: Câu hỏi chốt → Mời bình luận + đăng ký kênh + Cảm ơn gọn."
         )
+
+    outro_has_cta = True
+    outro_has_value_like_cta = True
+    suggestions: list[str] = []
+    if not outro_exempt and last_text:
+        if not _OUTRO_THANK_CTA_RE.search(last_text):
+            outro_has_cta = False
+            warnings.append(
+                f"End-Screen Outro CTA ({target_market or 'multi'}): Cảnh kết chưa có lời cảm ơn, mời bình luận hoặc kêu gọi đăng ký kênh "
+                f"— thêm Nhịp 2 (5–8s cuối) theo mẫu thị trường trong docs/agent_playbooks/youtube_publish_and_companion_spec.md."
+            )
+        if not _OUTRO_VALUE_LIKE_RE.search(last_text):
+            outro_has_value_like_cta = False
+            suggestions.append(
+                f"Outro Value-Like Reminder ({target_market or 'multi'}): Nên gắn thêm 1 cụm nhắc bấm Like/高評価/łapka w górę đi kèm giá trị lưu trữ "
+                f"(VD: 'bấm thích để lưu lại bảng tính khi cần đối chiếu') nhằm cải thiện tỷ lệ Like trên video dài."
+            )
 
     return {
         "passed": len(hard_errors) == 0 and len(warnings) == 0,
         "opener_clean": opener_match is None,
         "outro_clean": outro_match is None,
+        "outro_has_cta": outro_has_cta,
+        "outro_has_value_like_cta": outro_has_value_like_cta,
         "hard_errors": hard_errors,
         "warnings": warnings,
+        "suggestions": suggestions,
     }
 
 
@@ -1095,6 +1151,16 @@ def audit_script_plan(plan_path: Path, out_json: Path | None = None) -> dict[str
                 "mechanismus",
                 "insolvenz",
                 "kosten",
+                "왜",
+                "이유",
+                "그러나",
+                "하지만",
+                "데이터",
+                "퍼센트",
+                "원인",
+                "심리",
+                "실험",
+                "결과",
             )
             if m in low_narr
         ]
@@ -1250,7 +1316,11 @@ def audit_script_plan(plan_path: Path, out_json: Path | None = None) -> dict[str
     max_sim = 0.0
     most_sim_slug = ""
     for prev in status["recent_productions"]:
-        if prev["run_slug"] == run_dir.name or is_same_episode_slug(str(prev.get("run_slug") or ""), episode_slug):
+        prev_slug = str(prev.get("run_slug") or "")
+        if prev_slug == run_dir.name or is_same_episode_slug(prev_slug, episode_slug):
+            continue
+        if prev_slug.startswith("_"):
+            # scratch/test renders (`_test_*`) are never published -> not a repetition risk
             continue
         prev_tri = _content_shingles(prev.get("narration_text") or "", plan_target_market)
         if curr_tri and prev_tri:
@@ -1274,6 +1344,36 @@ def audit_script_plan(plan_path: Path, out_json: Path | None = None) -> dict[str
         }
     )
 
+    # 4a. Topic Duplication Guard (blocks creating/rendering videos too similar to existing episodes/drafts)
+    topic_dup_ok = True
+    topic_dup_detail = "clean"
+    try:
+        from channel_manager import audit_plan_topic_duplication
+
+        td_rep = audit_plan_topic_duplication(plan_cid, plan, run_slug=episode_slug)
+        if td_rep.get("status") == "BLOCKED_DUPLICATE":
+            topic_dup_ok = False
+            score -= 30
+            for td_reason in td_rep.get("reasons") or []:
+                hard_violations.append(f"[Topic Duplication Guard] {td_reason}")
+            topic_dup_detail = f"BLOCKED_DUPLICATE ({len(td_rep.get('duplicate_matches') or [])} matches)"
+        else:
+            for td_warn in td_rep.get("warnings") or []:
+                if "Trụ cột" not in td_warn:
+                    warnings.append(f"[Topic Duplication Guard] {td_warn}")
+            topic_dup_detail = f"status={td_rep.get('status', 'OK')} | warnings={len(td_rep.get('warnings') or [])}"
+    except Exception as exc:
+        warnings.append(f"[Topic Duplication Guard] Không kiểm tra được kho chủ đề: {exc}")
+        topic_dup_detail = f"skipped ({exc})"
+
+    checks.append(
+        {
+            "rule": "Topic Duplication Guard (Chống trùng chủ đề kịch bản & video)",
+            "passed": topic_dup_ok,
+            "detail": topic_dup_detail,
+        }
+    )
+
     # 4b. YPP Multi-Source Editorial Synthesis Check (anti-1:1 translation / Original Commentary)
     editorial_sources: list[str] = []
     seen_ed_sources: set[str] = set()
@@ -1294,8 +1394,41 @@ def audit_script_plan(plan_path: Path, out_json: Path | None = None) -> dict[str
                 seen_ed_sources.add(key)
                 editorial_sources.append(txt)
 
+    from fiction_guard import audit_original_fiction
+
+    fiction_res = audit_original_fiction(plan, dna)
+    for fe in fiction_res["errors"]:
+        hard_violations.append(fe)
+        score -= 10
+    warnings.extend(fiction_res["warnings"])
+    if fiction_res["applies"] or fiction_res["errors"]:
+        checks.append(
+            {
+                "rule": "Original Fiction Guard (declaration + no-text images + disclaimer + AI disclosure)",
+                "passed": fiction_res["passed"],
+                "detail": f"applies={fiction_res['applies']} | errors={len(fiction_res['errors'])} | {fiction_res['stats']}",
+            }
+        )
+    if fiction_res["applies"]:
+        from fiction_guard import audit_illustration_reuse
+
+        reuse_res = audit_illustration_reuse(plan, dna, resolve_episode_root(run_dir))
+        for fe in reuse_res["errors"]:
+            hard_violations.append(fe)
+            score -= 10
+        warnings.extend(reuse_res["warnings"])
+        checks.append(
+            {
+                "rule": "Illustration Reuse Guard (ảnh riêng mỗi tập, không trùng tập khác)",
+                "passed": reuse_res["passed"],
+                "detail": f"{reuse_res['stats']}",
+            }
+        )
+
     synthesis_ok = True
-    if len(editorial_sources) == 1:
+    if fiction_res["applies"]:
+        pass  # original fiction has no research sources; originality is proven by fiction_guard instead
+    elif len(editorial_sources) == 1:
         warnings.append(
             f"Chỉ khai báo 1 nguồn tư liệu/tham khảo ('{editorial_sources[0][:80]}') — nguy cơ bị coi là dịch 1:1 / Reused Content. "
             "Khuyến nghị tổng hợp từ tối thiểu 2–3 nguồn độc lập và bổ sung dữ liệu thực tế của thị trường mục tiêu."
@@ -1312,7 +1445,11 @@ def audit_script_plan(plan_path: Path, out_json: Path | None = None) -> dict[str
         {
             "rule": "YPP Multi-Source Editorial Synthesis (>=2 Sources)",
             "passed": synthesis_ok,
-            "detail": f"declared_sources={len(editorial_sources)} (recommended>=2-3)",
+            "detail": (
+                "waived: original_fiction"
+                if fiction_res["applies"]
+                else f"declared_sources={len(editorial_sources)} (recommended>=2-3)"
+            ),
         }
     )
 
