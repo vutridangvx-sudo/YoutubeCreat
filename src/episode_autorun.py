@@ -124,31 +124,23 @@ def _final_mp4s(stream_dir: Path) -> list[Path]:
 
 
 def _load_productions(cid: str) -> dict[str, dict[str, str]]:
-    db = DATA_DIR / f"{cid}.db"
-    if not db.is_file():
-        return {}
-    conn = sqlite3.connect(str(db), timeout=10.0)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute("SELECT run_slug, publish_status, youtube_url FROM productions").fetchall()
-    except sqlite3.Error:
-        return {}
-    finally:
-        conn.close()
+    from episode_registry import EpisodeRegistry
+
+    raw = EpisodeRegistry(data_dir=DATA_DIR, runs_dir=RUNS_DIR).load_channel_productions(cid)
     return {
-        str(r["run_slug"]): {"publish_status": str(r["publish_status"] or ""), "youtube_url": str(r["youtube_url"] or "")}
-        for r in rows
+        k: {
+            "publish_status": str(v.get("publish_status") or ""),
+            "youtube_url": str(v.get("youtube_url") or ""),
+        }
+        for k, v in raw.items()
     }
 
 
 def _match_production(ep_slug: str, stream: str, prods: dict[str, dict[str, str]]) -> dict[str, str] | None:
-    for cand in (f"{ep_slug}_{stream}", ep_slug):
-        if cand in prods:
-            return prods[cand]
-    for slug, info in prods.items():
-        if slug.startswith(f"{ep_slug}_"):
-            return info
-    return None
+    from episode_registry import match_production_record
+
+    hit = match_production_record(ep_slug, prods, stream_type=stream)
+    return hit if isinstance(hit, dict) else None
 
 
 def _script_review_passed(stream_dir: Path, ep_root: Path) -> tuple[bool, str]:

@@ -2483,47 +2483,21 @@ def reconcile_live_youtube_status(
                 slug = item["episode_slug"]
                 stream = item["stream_type"]
                 note_msg = f"Auto-reset ({now_iso}): YouTube video {vid} removed by uploader"
-                con.execute(
-                    """
-                    UPDATE episode_publications
-                    SET publish_status = 'ready',
-                        youtube_video_id = '',
-                        youtube_url = '',
-                        studio_url = '',
-                        scheduled_publish_at = '',
-                        uploaded_at = '',
-                        mp4_fingerprint = '',
-                        last_error = ?,
-                        updated_at = ?
-                    WHERE episode_key = ?
-                    """,
-                    (note_msg, now_iso, ep_key),
-                )
-                log_audit_event(
+                from episode_registry import EpisodeRegistry
+
+                EpisodeRegistry(data_dir=DATA_DIR).reset_episode_publication(
                     con,
-                    "LIVE_RECONCILE_RESET",
-                    f"Reset {ep_key} from {item['db_status']} -> ready (YouTube {vid}: {item['detail']})",
                     channel_id=cid,
                     episode_key=ep_key,
+                    episode_slug=slug,
+                    stream_type=stream,
+                    youtube_video_id=vid,
+                    db_status=str(item.get("db_status") or ""),
+                    detail=str(item.get("detail") or ""),
+                    note_msg=note_msg,
+                    now_iso=now_iso,
+                    audit_fn=log_audit_event,
                 )
-                ch_db = DATA_DIR / f"{cid}.db"
-                if ch_db.is_file():
-                    expected_slug = f"{slug}__short" if (stream == "short" and not slug.endswith("_short") and not slug.endswith("__short")) else slug
-                    c_con = sqlite3.connect(str(ch_db), timeout=5.0)
-                    try:
-                        c_con.execute(
-                            """
-                            UPDATE productions
-                            SET publish_status = 'draft_ready',
-                                youtube_url = '',
-                                published_at = ''
-                            WHERE youtube_url LIKE ? OR run_slug = ?
-                            """,
-                            (f"%{vid}%", expected_slug),
-                        )
-                        c_con.commit()
-                    finally:
-                        c_con.close()
                 item["action_taken"] = "reset_to_ready"
                 reset_count += 1
 

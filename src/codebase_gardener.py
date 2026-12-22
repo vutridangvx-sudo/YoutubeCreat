@@ -480,25 +480,11 @@ def scan_agent_docs(root_dir: Path = ROOT_DIR) -> dict[str, Any]:
 
 
 def _load_channel_productions(db_path: Path) -> dict[str, dict[str, Any]]:
-    if not db_path.is_file():
-        return {}
-    conn = sqlite3.connect(str(db_path), timeout=10.0)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT run_slug, publish_status, youtube_url FROM productions"
-        ).fetchall()
-        return {
-            str(r["run_slug"]): {
-                "publish_status": str(r["publish_status"] or ""),
-                "youtube_url": str(r["youtube_url"] or ""),
-            }
-            for r in rows
-        }
-    except sqlite3.Error:
-        return {}
-    finally:
-        conn.close()
+    from episode_registry import EpisodeRegistry
+
+    data_dir = db_path.parent
+    cid = db_path.stem
+    return EpisodeRegistry(data_dir=data_dir).load_channel_productions(cid)
 
 
 def _is_final_render_mp4(path: Path) -> bool:
@@ -525,13 +511,9 @@ def _dir_size_bytes(path: Path) -> int:
 
 
 def _match_episode_production(ep_slug: str, prods: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
-    for cand in (ep_slug, f"{ep_slug}_long", f"{ep_slug}_short"):
-        if cand in prods:
-            return prods[cand]
-    for slug, info in prods.items():
-        if slug.startswith(f"{ep_slug}_"):
-            return info
-    return None
+    from episode_registry import match_production_record
+
+    return match_production_record(ep_slug, prods)
 
 
 def scan_video_pipeline(root_dir: Path = ROOT_DIR, channel_id: str = "") -> dict[str, Any]:
@@ -586,10 +568,10 @@ def scan_video_pipeline(root_dir: Path = ROOT_DIR, channel_id: str = "") -> dict
         for ep_dir in sorted(p for p in ch_runs.iterdir() if p.is_dir() and not p.name.startswith("_")):
             total_episodes += 1
             ep_slug = ep_dir.name
+            from episode_registry import is_production_published
+
             prod_info = _match_episode_production(ep_slug, prods)
-            is_published = bool(
-                prod_info and (prod_info.get("publish_status") == "published" or prod_info.get("youtube_url"))
-            )
+            is_published = is_production_published(prod_info)
 
             # Inspect streams (root, long, short)
             stream_dirs = [ep_dir] + [ep_dir / sub for sub in ("long", "short") if (ep_dir / sub).is_dir()]

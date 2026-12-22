@@ -679,93 +679,38 @@ def upsert_publication_record(
         )
 
     if merged["publish_status"] in ("published", "scheduled") and merged["youtube_url"]:
-        cand_slugs = (
-            (f"{episode_slug}__{stream_type}", f"{episode_slug}_{stream_type}")
-            if stream_type == "short" and not episode_slug.endswith("_short")
-            else (f"{episode_slug}__{stream_type}", f"{episode_slug}_{stream_type}", episode_slug)
+        from episode_registry import EpisodeRegistry
+
+        EpisodeRegistry(data_dir=ROOT_DIR / "data", runs_dir=RUNS_DIR).sync_publication_to_channel_db(
+            con,
+            channel_id=channel_id,
+            episode_slug=episode_slug,
+            stream_type=stream_type,
+            episode_key=episode_key,
+            publish_status=str(merged["publish_status"]),
+            youtube_url=str(merged["youtube_url"]),
+            scheduled_publish_at=str(merged["scheduled_publish_at"] or ""),
+            uploaded_at=str(merged["uploaded_at"] or ""),
+            now_iso=now_iso,
+            mark_published_fn=mark_run_published,
+            audit_fn=log_audit_event,
         )
-        for cand_slug in cand_slugs:
-            try:
-                res = mark_run_published(
-                    channel_id,
-                    cand_slug,
-                    merged["youtube_url"],
-                    merged["scheduled_publish_at"] or merged["uploaded_at"] or now_iso,
-                )
-                if res.get("updated"):
-                    break
-            except Exception as sync_exc:
-                log_audit_event(
-                    con,
-                    "channel_db_sync_warning",
-                    f"mark_run_published failed for {cand_slug}: {sync_exc}",
-                    channel_id=channel_id,
-                    episode_key=episode_key,
-                )
 
     return get_publication_record(con, episode_key)
 
 
 def _sync_published_from_channel_dbs(con: sqlite3.Connection, channel_ids: list[str]) -> None:
     """Import any episodes previously marked `published` in `data/<channel_id>.db` into `publish_hub.db`."""
-    for cid in channel_ids:
-        db_file = ROOT_DIR / "data" / f"{cid}.db"
-        if not db_file.is_file():
-            continue
-        try:
-            ch_con = get_channel_db_conn(cid)
-            try:
-                rows = ch_con.execute(
-                    "SELECT run_slug, publish_status, youtube_url, published_at FROM productions WHERE publish_status = 'published' OR COALESCE(youtube_url, '') != ''"
-                ).fetchall()
-            finally:
-                ch_con.close()
-        except Exception:
-            continue
+    from episode_registry import EpisodeRegistry
 
-        for r in rows:
-            rslug = str(r["run_slug"] or "").strip()
-            yt_url = str(r["youtube_url"] or "").strip()
-            pub_at = str(r["published_at"] or "").strip()
-            if not rslug:
-                continue
-            if rslug.endswith("__long"):
-                ep_slug, st = rslug[:-6], "long"
-            elif rslug.endswith("__short"):
-                ep_slug, st = rslug[:-7], "short"
-            elif (RUNS_DIR / cid / rslug).is_dir():
-                ep_slug = rslug
-                st = "short" if rslug.endswith("_short") else "long"
-            elif rslug.endswith("_long"):
-                ep_slug, st = rslug[:-5], "long"
-            elif rslug.endswith("_short"):
-                ep_slug, st = rslug[:-6], "short"
-            else:
-                ep_slug, st = rslug, "long"
-            ep_key = make_episode_key(cid, ep_slug, st)
-            existing = get_publication_record(con, ep_key)
-            if not existing or ((existing.get("publish_status") == "ready" or not existing.get("youtube_url")) and yt_url):
-                try:
-                    upsert_publication_record(
-                        con,
-                        episode_key=ep_key,
-                        channel_id=cid,
-                        episode_slug=ep_slug,
-                        stream_type=st,
-                        updates={
-                            "publish_status": "published",
-                            "youtube_url": yt_url,
-                            "uploaded_at": pub_at,
-                        },
-                    )
-                except Exception as sync_exc:
-                    log_audit_event(
-                        con,
-                        "channel_db_import_warning",
-                        f"import failed for {rslug}: {sync_exc}",
-                        channel_id=cid,
-                        episode_key=ep_key,
-                    )
+    EpisodeRegistry(data_dir=ROOT_DIR / "data", runs_dir=RUNS_DIR).import_published_from_channel_dbs(
+        con,
+        channel_ids,
+        get_channel_conn_fn=get_channel_db_conn,
+        get_pub_fn=get_publication_record,
+        upsert_pub_fn=upsert_publication_record,
+        audit_fn=log_audit_event,
+    )
 
 
 def set_active_studio_episode(con: sqlite3.Connection, episode_key: str) -> None:
@@ -867,14 +812,8 @@ def _estimate_duration_sec(stream_dir: Path, plan: dict[str, Any]) -> float:
                 for k in keys:
                     if float(data.get(k) or 0.0) > 0:
                         return round(float(data[k]), 2)
-            except Exception as sync_exc:
-                log_audit_event(
-                    con,
-                    "channel_db_sync_warning",
-                    f"mark_run_published failed for {cand_slug}: {sync_exc}",
-                    channel_id=channel_id,
-                    episode_key=episode_key,
-                )
+            except (OSError, ValueError, TypeError):
+                continue
     return float(plan.get("target_duration_sec") or 0.0)
 
 
@@ -1052,14 +991,8 @@ def build_publish_payload(
                 lplan = json.loads(long_plan_p.read_text(encoding="utf-8"))
                 if isinstance(lplan.get("companion_posts"), dict):
                     raw_cp = lplan["companion_posts"]
-            except Exception as sync_exc:
-                log_audit_event(
-                    con,
-                    "channel_db_sync_warning",
-                    f"mark_run_published failed for {cand_slug}: {sync_exc}",
-                    channel_id=channel_id,
-                    episode_key=episode_key,
-                )
+            except (OSError, ValueError, TypeError):
+                raw_cp = {}
     companion_posts: dict[str, Any] = {}
     for cp_k, cp_v in raw_cp.items():
         if cp_k == "youtube_community_poll" and isinstance(cp_v, dict):
