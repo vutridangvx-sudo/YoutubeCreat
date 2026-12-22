@@ -131,6 +131,27 @@ def _resolve_title(payload: dict[str, Any], title_index: int | None) -> str:
     return str(payload.get("selected_title") or "")
 
 
+def _resolve_thumbnail_sha256(payload: dict[str, Any], thumb_name: str) -> str:
+    chosen = str(thumb_name or payload.get("selected_thumb_name") or "").strip()
+    cand_path = ""
+    for item in payload.get("thumbnails") or []:
+        if isinstance(item, dict) and str(item.get("name") or "").strip() == chosen and item.get("path"):
+            cand_path = str(item["path"])
+            break
+    if not cand_path and payload.get("selected_thumb_path"):
+        cand_path = str(payload["selected_thumb_path"])
+    if not cand_path:
+        return ""
+    p = Path(cand_path)
+    if not p.is_file():
+        return ""
+    h = hashlib.sha256()
+    with p.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()[:24]
+
+
 def compute_metadata_digest(
     payload: dict[str, Any],
     *,
@@ -138,11 +159,13 @@ def compute_metadata_digest(
     thumb_name: str = "",
 ) -> str:
     """Stable digest of everything a reviewer signs off on, except the MP4 bytes (fingerprinted separately)."""
+    resolved_thumb = str(thumb_name or payload.get("selected_thumb_name") or "")
     material = {
         "title": _resolve_title(payload, title_index).strip(),
         "description": str(payload.get("description") or "").strip(),
         "tags": [str(t).strip() for t in (payload.get("youtube_tags") or [])],
-        "thumbnail": str(thumb_name or payload.get("selected_thumb_name") or ""),
+        "thumbnail": resolved_thumb,
+        "thumbnail_sha256": _resolve_thumbnail_sha256(payload, resolved_thumb),
         "category_id": str(payload.get("category_id") or ""),
         "made_for_kids": bool(payload.get("made_for_kids", False)),
         "contains_synthetic_media": bool(payload.get("contains_synthetic_media", False)),

@@ -1363,8 +1363,10 @@ def audit_script_plan(plan_path: Path, out_json: Path | None = None) -> dict[str
                     warnings.append(f"[Topic Duplication Guard] {td_warn}")
             topic_dup_detail = f"status={td_rep.get('status', 'OK')} | warnings={len(td_rep.get('warnings') or [])}"
     except Exception as exc:
-        warnings.append(f"[Topic Duplication Guard] Không kiểm tra được kho chủ đề: {exc}")
-        topic_dup_detail = f"skipped ({exc})"
+        topic_dup_ok = False
+        score -= 30
+        hard_violations.append(f"[Topic Duplication Guard] Fail-closed — không kiểm tra được kho chủ đề: {exc}")
+        topic_dup_detail = f"ERROR_FAIL_CLOSED ({exc})"
 
     checks.append(
         {
@@ -1597,13 +1599,33 @@ def audit_script_plan(plan_path: Path, out_json: Path | None = None) -> dict[str
 
         for idx, cl in enumerate(clips, 1):
             ko = cl.get("kinetic_overlay") if isinstance(cl.get("kinetic_overlay"), dict) else {}
-            ko_mode = str(ko.get("mode") or "").strip().lower()
-            if ko_mode == "map_zoom" and ko.get("show_vn_islands") is False:
+            vl = cl.get("visual_layer") if isinstance(cl.get("visual_layer"), dict) else {}
+            hf = cl.get("hyperframes") if isinstance(cl.get("hyperframes"), dict) else {}
+            ko_mode = str(ko.get("mode") or ko.get("type") or "").strip().lower()
+            vl_type = str(vl.get("type") or "").strip().lower()
+            if (ko_mode == "map_zoom" and ko.get("show_vn_islands") is False) or (
+                vl_type == "map" and vl.get("show_vn_islands") is False
+            ):
                 hard_violations.append(
-                    f"Shot #{idx} (`map_zoom`) đặt `show_vn_islands=false` — BỊ CẤM tuyệt đối theo quy tắc chủ quyền bản đồ Việt Nam (luôn phải hiển thị Quần đảo Hoàng Sa & Trường Sa)."
+                    f"Shot #{idx} (`map_zoom`/`map`) đặt `show_vn_islands=false` — BỊ CẤM tuyệt đối theo quy tắc chủ quyền bản đồ Việt Nam (luôn phải hiển thị Quần đảo Hoàng Sa & Trường Sa)."
                 )
                 map_sov_ok = False
                 score -= 35
+            for obj_name, obj in (("kinetic_overlay", ko), ("visual_layer", vl), ("hyperframes", hf)):
+                if not obj:
+                    continue
+                sh_map_std = str(obj.get("map_standard") or "").strip().lower()
+                sh_mkt = str(obj.get("target_market") or "").strip().lower().split("-")[0]
+                sh_lang = str(obj.get("lang") or obj.get("language") or "").strip().lower().split("-")[0]
+                if sh_map_std or (sh_mkt and sh_mkt != "vi") or (
+                    (ko_mode == "map_zoom" or vl_type == "map") and sh_lang and sh_lang != "vi"
+                ):
+                    hard_violations.append(
+                        f"Shot #{idx} ({obj_name}) cố ghi đè chuẩn bản đồ/thị trường (`map_standard='{sh_map_std}'`, "
+                        f"`target_market='{sh_mkt}'`, `lang='{sh_lang}'`) trên kênh Việt Nam — BỊ CẤM tuyệt đối để bảo vệ chủ quyền bản đồ."
+                    )
+                    map_sov_ok = False
+                    score -= 35
 
             src_raw = str(cl.get("source_video_path") or default_src or "").strip()
             is_self_generated = ko_mode in {

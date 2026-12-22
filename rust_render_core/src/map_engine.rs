@@ -758,7 +758,9 @@ impl PreparedMapScene {
             } else {
                 h.name.trim()
             };
-            let col = Rgba::from_hex(&h.color).unwrap_or(default_hi_col);
+            let col = Rgba::from_hex(&h.color)
+                .map(|c| c.sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31)))
+                .unwrap_or(default_hi_col);
 
             if let Some((members, bloc_pos)) = expand_geopolitical_bloc(raw_code) {
                 for &m_iso in members {
@@ -831,7 +833,9 @@ impl PreparedMapScene {
         }
 
         for (m_idx, mk) in spec.markers.iter().enumerate() {
-            let col = Rgba::from_hex(&mk.color).unwrap_or(accent);
+            let col = Rgba::from_hex(&mk.color)
+                .map(|c| c.sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31)))
+                .unwrap_or(accent);
             callouts.push(CalloutPin {
                 lon: mk.lon,
                 lat: mk.lat,
@@ -1137,7 +1141,9 @@ impl PreparedMapScene {
                 continue;
             }
             let re = ease_in_out_cubic(local_raw);
-            let col = Rgba::from_hex(&rt.color).unwrap_or(self.accent);
+            let col = Rgba::from_hex(&rt.color)
+                .map(|c| c.sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31)))
+                .unwrap_or(self.accent);
             let pts = sample_wrapped_route_screen(&cam, rt.from, rt.to, rt.arch, re, 48);
             if pts.len() >= 2 {
                 let mut pb = PathBuilder::new();
@@ -1492,7 +1498,9 @@ impl PreparedMapScene {
             let ly = hf - 44.0 * scale;
             let l_sz = 15.0 * scale;
             for item in self.spec.legend_items.iter().rev() {
-                let col = Rgba::from_hex(&item.color).unwrap_or(self.accent);
+                let col = Rgba::from_hex(&item.color)
+                    .map(|c| c.sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31)))
+                    .unwrap_or(self.accent);
                 let l_st = TextStyle {
                     role: FontRole::Mono,
                     size_px: l_sz,

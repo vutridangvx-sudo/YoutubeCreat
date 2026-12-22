@@ -33,6 +33,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -92,8 +93,8 @@ def _save_reminder_state(state: dict[str, Any]) -> None:
             json.dumps(state, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[engagement_copilot] warning: cannot save reminder state: {exc}", file=sys.stderr)
 
 
 def _build_studio_links(binding: dict[str, Any], brand_tag: str) -> dict[str, str]:
@@ -1597,22 +1598,35 @@ def import_oauth_client_secret(from_path: str = "") -> dict[str, Any]:
 
 
 def _load_quota_state(today_str: str) -> dict[str, Any]:
+    if not AUTOPILOT_QUOTA_PATH.is_file():
+        return {"date": today_str, "uploads_today": 0, "replies_today": 0, "events": []}
     try:
-        if AUTOPILOT_QUOTA_PATH.is_file():
-            data = json.loads(AUTOPILOT_QUOTA_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and data.get("date") == today_str:
-                return data
-    except Exception:
-        pass
+        data = json.loads(AUTOPILOT_QUOTA_PATH.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise RuntimeError(
+            f"[autopilot_quota] Fail-closed: không đọc được {AUTOPILOT_QUOTA_PATH}: {exc}"
+        ) from exc
+    if not isinstance(data, dict):
+        raise RuntimeError(
+            f"[autopilot_quota] Fail-closed: nội dung {AUTOPILOT_QUOTA_PATH} không phải JSON object."
+        )
+    if data.get("date") == today_str:
+        return data
     return {"date": today_str, "uploads_today": 0, "replies_today": 0, "events": []}
 
 
 def _save_quota_state(data: dict[str, Any]) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(data, ensure_ascii=False, indent=2)
+    fd, tmp_name = tempfile.mkstemp(prefix=".autopilot_quota_", suffix=".tmp", dir=str(DATA_DIR))
     try:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        AUTOPILOT_QUOTA_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+        os.replace(tmp_name, AUTOPILOT_QUOTA_PATH)
+    except Exception as exc:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise RuntimeError(f"[autopilot_quota] Fail-closed: không ghi được {AUTOPILOT_QUOTA_PATH}: {exc}") from exc
 
 
 def run_full_api_autopilot(
@@ -1741,22 +1755,22 @@ def run_full_api_autopilot(
         ch_eps = eps_by_ch.get(cid) or []
         scheduled_eps = [e for e in ch_eps if e["publication"]["publish_status"] == "scheduled"]
 
-        clean_longs = [
-            e
-            for e in ch_eps
-            if e["publication"]["publish_status"] == "ready"
-            and e["is_long_16x9"]
-            and e["safety_guard"]["can_publish_fresh"]
-            and not ((e.get("param_verification") or {}).get("errors"))
-        ]
-        clean_shorts = [
-            e
-            for e in ch_eps
-            if e["publication"]["publish_status"] == "ready"
-            and not e["is_long_16x9"]
-            and e["safety_guard"]["can_publish_fresh"]
-            and not ((e.get("param_verification") or {}).get("errors"))
-        ]
+        from youtube_publisher import check_upload_approval
+
+        def _is_autopilot_upload_eligible(ep_item: dict[str, Any]) -> bool:
+            if (
+                ep_item["publication"]["publish_status"] != "ready"
+                or not ep_item["safety_guard"]["can_publish_fresh"]
+                or bool((ep_item.get("param_verification") or {}).get("errors"))
+            ):
+                return False
+            pp = Path(str(ep_item.get("plan_path") or ""))
+            if not pp.is_file():
+                return False
+            return bool(check_upload_approval(pp, db_path=eff_db).get("upload_allowed"))
+
+        clean_longs = [e for e in ch_eps if e["is_long_16x9"] and _is_autopilot_upload_eligible(e)]
+        clean_shorts = [e for e in ch_eps if not e["is_long_16x9"] and _is_autopilot_upload_eligible(e)]
         fast_count = sum(1 for e in (*clean_longs, *clean_shorts) if _read_episode_priority(e)[0])
         deficit = max(fast_count, int(target_runway) - len(scheduled_eps))
         if deficit <= 0:
@@ -1815,6 +1829,18 @@ def run_full_api_autopilot(
         if is_tier1:
             try:
                 if slot.get("priority_fast_track") and preempt_vid and preempt_key:
+                    from youtube_publisher import check_upload_approval
+
+                    appr_now = check_upload_approval(Path(ep["plan_path"]), db_path=eff_db)
+                    if not appr_now.get("upload_allowed"):
+                        upload_errors.append(
+                            {
+                                "channel_id": cid,
+                                "episode_key": ep["episode_key"],
+                                "error": f"awaiting_approval trước khi lùi lịch evergreen ({appr_now.get('state')})",
+                            }
+                        )
+                        continue
                     base_dt = dt.datetime.strptime(slot["scheduled_vn_str"], "%Y-%m-%d %H:%M")
                     shifted_dt = base_dt + dt.timedelta(days=2)
                     shifted_rfc = shifted_dt.strftime("%Y-%m-%dT%H:%M:00+07:00")

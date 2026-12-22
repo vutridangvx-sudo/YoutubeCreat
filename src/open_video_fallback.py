@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 from pathlib import Path
 from tempfile import mkdtemp
 from urllib.parse import urlparse
@@ -45,7 +46,7 @@ def read(path):
 def collect(root, download=False):
     episode = resolve_episode_root(root)
     sources = episode / "sources"
-    if sources.resolve() != sources:
+    if sources.resolve() != episode.resolve() / "sources":
         raise ValueError("sources must belong to this episode")
     approved = {v["url"]: v for v in read(root / "approved_sources.json")["approved_candidates"]
                 if eligible(v)}
@@ -83,15 +84,19 @@ def collect(root, download=False):
                     continue
                 item = approved[url]
                 slot = "open_" + hashlib.sha256(url.encode()).hexdigest()[:16]
+                slot_dir: Path | None = None
                 try:
                     sources.mkdir(exist_ok=True)
-                    slot = Path(mkdtemp(prefix=slot + "_", dir=sources)).name
+                    slot_dir = Path(mkdtemp(prefix=slot + "_", dir=sources))
+                    slot = slot_dir.name
                     manifest = ingest_video(url, sources, slot=slot, title=item.get("title") or "",
                                             uploader=item.get("channel") or "", license_name=item["license"],
                                             credit_line=item.get("credit_line") or "")
                     if manifest["media"]["duration_sec"] <= 0 or not manifest["media"]["width"]:
                         raise ValueError("Invalid video")
                 except Exception as exc:
+                    if slot_dir is not None:
+                        shutil.rmtree(slot_dir, ignore_errors=True)
                     failed[url] = type(exc).__name__
                     continue
                 cached[url] = slot

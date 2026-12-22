@@ -177,7 +177,8 @@ impl PreparedOverlay {
             c
         } else {
             default_accent
-        };
+        }
+        .sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31));
 
         Ok(Self {
             spec,

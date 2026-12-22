@@ -29,6 +29,8 @@ import argparse
 import base64
 import datetime as dt
 import hashlib
+import hmac
+import html as html_lib
 import json
 import mimetypes
 import os
@@ -692,8 +694,14 @@ def upsert_publication_record(
                 )
                 if res.get("updated"):
                     break
-            except Exception:
-                pass
+            except Exception as sync_exc:
+                log_audit_event(
+                    con,
+                    "channel_db_sync_warning",
+                    f"mark_run_published failed for {cand_slug}: {sync_exc}",
+                    channel_id=channel_id,
+                    episode_key=episode_key,
+                )
 
     return get_publication_record(con, episode_key)
 
@@ -750,8 +758,14 @@ def _sync_published_from_channel_dbs(con: sqlite3.Connection, channel_ids: list[
                             "uploaded_at": pub_at,
                         },
                     )
-                except Exception:
-                    pass
+                except Exception as sync_exc:
+                    log_audit_event(
+                        con,
+                        "channel_db_import_warning",
+                        f"import failed for {rslug}: {sync_exc}",
+                        channel_id=cid,
+                        episode_key=ep_key,
+                    )
 
 
 def set_active_studio_episode(con: sqlite3.Connection, episode_key: str) -> None:
@@ -853,8 +867,14 @@ def _estimate_duration_sec(stream_dir: Path, plan: dict[str, Any]) -> float:
                 for k in keys:
                     if float(data.get(k) or 0.0) > 0:
                         return round(float(data[k]), 2)
-            except Exception:
-                pass
+            except Exception as sync_exc:
+                log_audit_event(
+                    con,
+                    "channel_db_sync_warning",
+                    f"mark_run_published failed for {cand_slug}: {sync_exc}",
+                    channel_id=channel_id,
+                    episode_key=episode_key,
+                )
     return float(plan.get("target_duration_sec") or 0.0)
 
 
@@ -1032,8 +1052,14 @@ def build_publish_payload(
                 lplan = json.loads(long_plan_p.read_text(encoding="utf-8"))
                 if isinstance(lplan.get("companion_posts"), dict):
                     raw_cp = lplan["companion_posts"]
-            except Exception:
-                pass
+            except Exception as sync_exc:
+                log_audit_event(
+                    con,
+                    "channel_db_sync_warning",
+                    f"mark_run_published failed for {cand_slug}: {sync_exc}",
+                    channel_id=channel_id,
+                    episode_key=episode_key,
+                )
     companion_posts: dict[str, Any] = {}
     for cp_k, cp_v in raw_cp.items():
         if cp_k == "youtube_community_poll" and isinstance(cp_v, dict):
@@ -1249,7 +1275,11 @@ def _attach_cross_episode_safety_guards(episodes: list[dict[str, Any]]) -> None:
             blocks.append("Chưa có file MP4 hoàn chỉnh.")
 
         e["safety_guard"] = {
-            "can_publish_fresh": len(blocks) == 0 and len(e["metadata_audit"]["hard_errors"]) == 0,
+            "can_publish_fresh": (
+                len(blocks) == 0
+                and len(e["metadata_audit"]["hard_errors"]) == 0
+                and len((e.get("param_verification") or {}).get("errors") or []) == 0
+            ),
             "already_uploaded": already_up,
             "duplicate_mp4_of": dup_mp4_list,
             "duplicate_title_of": dup_title_list,
@@ -2578,9 +2608,15 @@ def prepare_validated_upload_context(
         cfgs = load_all_channel_configs()
 
         # 4. HARD GUARD: Human review gate (opt-in per channel / global). Approval is bound to the
-        #    exact MP4 fingerprint + metadata digest, so a re-render or metadata edit needs re-approval.
+        #    exact MP4 fingerprint + metadata digest (including effective category & synthetic-media overrides),
+        #    so a re-render or post-approval metadata override needs re-approval.
+        approval_payload = dict(payload)
+        if category_id:
+            approval_payload["category_id"] = str(category_id).strip()
+        if contains_synthetic_media is not None:
+            approval_payload["contains_synthetic_media"] = bool(contains_synthetic_media)
         try:
-            assert_upload_approved(con, payload, cfgs.get(cid), title_index=title_index, thumb_name=thumb_name)
+            assert_upload_approved(con, approval_payload, cfgs.get(cid), title_index=title_index, thumb_name=thumb_name)
         except ApprovalRequiredError as exc:
             log_audit_event(con, "blocked_awaiting_approval", str(exc), channel_id=cid, episode_key=ep_key)
             raise
@@ -3153,16 +3189,18 @@ def auto_publish_episode(
     if qa_path.is_file():
         try:
             qa_data = json.loads(qa_path.read_text(encoding="utf-8"))
-            if qa_data.get("passed") is False:
-                raise RuntimeError(
-                    f"[auto_publish] BỊ CHẶN: qa_report.json báo FAILED "
-                    f"(black={qa_data.get('black_frames_count')}, freeze={qa_data.get('freeze_gt_limit_count')}). "
-                    f"Không được upload video lỗi lên YouTube!"
-                )
-        except RuntimeError:
-            raise
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError(
+                f"[auto_publish] BỊ CHẶN (fail-closed): Không đọc được qa_report.json ({exc}). "
+                f"Không được upload video khi chưa xác minh QA!"
+            ) from exc
+        if not isinstance(qa_data, dict) or qa_data.get("passed") is False:
+            raise RuntimeError(
+                f"[auto_publish] BỊ CHẶN: qa_report.json báo FAILED "
+                f"(black={qa_data.get('black_frames_count') if isinstance(qa_data, dict) else 'invalid'}, "
+                f"freeze={qa_data.get('freeze_gt_limit_count') if isinstance(qa_data, dict) else 'invalid'}). "
+                f"Không được upload video lỗi lên YouTube!"
+            )
 
     fmt_raw = str(plan.get("video_format") or "").strip().lower()
     stream_type = "short" if (fmt_raw == "short_9x16" or run_dir.name.lower() == "short") else "long"
@@ -3536,10 +3574,23 @@ def create_publish_hub_server(
 ) -> ThreadingHTTPServer:
     from publish_dashboard_ui import render_dashboard_html
 
+    csrf_token = secrets.token_urlsafe(32)
+    allowed_ext_ids = {
+        tok.strip()
+        for tok in (os.environ.get("SVP_ALLOWED_EXTENSION_IDS") or "").split(",")
+        if tok.strip()
+    }
+    local_origins: set[str] = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"} if port else set()
+
     def _is_allowed_origin(origin: str) -> bool:
-        if not origin or origin.startswith("chrome-extension://"):
+        if not origin:
+            return False
+        if origin in local_origins or origin == "https://studio.youtube.com":
             return True
-        return origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}", "https://studio.youtube.com")
+        if origin.startswith("chrome-extension://"):
+            ext_id = origin[len("chrome-extension://"):].split("/", 1)[0].strip()
+            return bool(ext_id and ext_id in allowed_ext_ids)
+        return False
 
     class _HubHandler(BaseHTTPRequestHandler):
         def _send_cors_headers(self) -> None:
@@ -3547,9 +3598,9 @@ def create_publish_hub_server(
             if origin and _is_allowed_origin(origin):
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
+                self.send_header("Access-Control-Allow-Private-Network", "true")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
-            self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-SVP-Hub-Token")
 
         def _send_json(self, payload: Any, status: int = 200) -> None:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -3576,7 +3627,7 @@ def create_publish_hub_server(
             qs = parse_qs(parsed.query)
 
             if path in ("/", "/dashboard"):
-                html = render_dashboard_html().encode("utf-8")
+                html = render_dashboard_html(csrf_token=csrf_token).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(html)))
@@ -3741,7 +3792,8 @@ def create_publish_hub_server(
                 with _UPLOAD_JOBS_LOCK:
                     pend = _OAUTH_PENDING_STATES.pop(state_tok, None)
                 if err or not code or not pend:
-                    msg_html = f"<html><body style='background:#0D1117;color:#F85149;font-family:sans-serif;padding:2.5rem'><h2>❌ Xác thực OAuth chưa hoàn tất: {err or 'State không hợp lệ / hết hạn'}</h2><p><a href='/oauth/start?channel=hokai_keizai_jp&auto_upload=1' style='color:#58A6FF'>Thử lại tại đây</a></p></body></html>"
+                    err_esc = html_lib.escape(err or "State không hợp lệ / hết hạn", quote=True)
+                    msg_html = f"<html><body style='background:#0D1117;color:#F85149;font-family:sans-serif;padding:2.5rem'><h2>❌ Xác thực OAuth chưa hoàn tất: {err_esc}</h2><p><a href='/oauth/start?channel=hokai_keizai_jp&auto_upload=1' style='color:#58A6FF'>Thử lại tại đây</a></p></body></html>"
                     raw_h = msg_html.encode("utf-8")
                     self.send_response(400)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -3796,7 +3848,10 @@ def create_publish_hub_server(
                     self.end_headers()
                     return
                 except Exception as exc:
-                    err_html = f"<html><body style='background:#0D1117;color:#F85149;font-family:sans-serif;padding:2.5rem'><h2>⛔ Chặn an toàn / Lỗi OAuth:</h2><pre style='white-space:pre-wrap;color:#F0F6FC'>{exc}</pre><p><a href='/oauth/start?channel={cid}&auto_upload=1' style='color:#58A6FF'>Chọn lại đúng tài khoản kênh {cid}</a></p></body></html>".encode("utf-8")
+                    exc_esc = html_lib.escape(str(exc), quote=True)
+                    cid_esc = html_lib.escape(cid, quote=True)
+                    cid_qs = urlencode({"channel": cid, "auto_upload": "1"})
+                    err_html = f"<html><body style='background:#0D1117;color:#F85149;font-family:sans-serif;padding:2.5rem'><h2>⛔ Chặn an toàn / Lỗi OAuth:</h2><pre style='white-space:pre-wrap;color:#F0F6FC'>{exc_esc}</pre><p><a href='/oauth/start?{cid_qs}' style='color:#58A6FF'>Chọn lại đúng tài khoản kênh {cid_esc}</a></p></body></html>".encode("utf-8")
                     self.send_response(409)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.send_header("Content-Length", str(len(err_html)))
@@ -3806,47 +3861,59 @@ def create_publish_hub_server(
 
             if path == "/batch-progress":
                 cid = (qs.get("channel") or ["hokai_keizai_jp"])[0].strip()
-                page_html = f"""<!doctype html><html><head><meta charset="utf-8"><title>Auto-Upload Queue — {cid}</title></head>
+                cid_html = html_lib.escape(cid, quote=True)
+                cid_js = json.dumps(cid).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+                tok_js = json.dumps(csrf_token).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+                page_html = f"""<!doctype html><html><head><meta charset="utf-8"><title>Auto-Upload Queue — {cid_html}</title></head>
 <body style="background:#0D1117;color:#F0F6FC;font-family:system-ui,sans-serif;padding:2rem;max-width:860px;margin:auto">
-<h2 style="color:#58A6FF">🚀 Hàng Đợi Tự Động Tải Lên & Hẹn Giờ YouTube API — <code>{cid}</code></h2>
+<h2 style="color:#58A6FF">🚀 Hàng Đợi Tự Động Tải Lên & Hẹn Giờ YouTube API — <code>{cid_html}</code></h2>
 <div id="oauth_banner" style="margin:1rem 0"></div>
 <div id="box" style="background:#161B22;border:1px solid #30363D;border-radius:8px;padding:1.25rem;margin-top:1rem">Đang tải trạng thái...</div>
 <p style="margin-top:1.25rem"><a href="/" style="color:#58A6FF">← Quay về Bảng Điều Khiển Publish Hub</a></p>
 <script>
+const CHANNEL_ID = {cid_js};
+const SVP_HUB_TOKEN = {tok_js};
+function escHtml(s) {{
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}}
+function safeHref(u) {{
+  const s = String(u ?? '').trim();
+  return (s.startsWith('https://') || s.startsWith('http://')) ? escHtml(s) : '#';
+}}
 async function triggerBatch() {{
-  await fetch('/api/start-batch-upload', {{method:'POST', headers:{{'Content-Type':'application/json'}}, body:JSON.stringify({{channel_id:'{cid}', max_videos:12}})}});
+  await fetch('/api/start-batch-upload', {{method:'POST', headers:{{'Content-Type':'application/json','X-SVP-Hub-Token':SVP_HUB_TOKEN}}, body:JSON.stringify({{channel_id:CHANNEL_ID, max_videos:12}})}});
   poll();
 }}
 async function openBoundOAuth() {{
-  const r = await fetch('/api/open-bound-oauth', {{method:'POST', headers:{{'Content-Type':'application/json'}}, body:JSON.stringify({{channel_id:'{cid}', auto_upload:true}})}});
+  const r = await fetch('/api/open-bound-oauth', {{method:'POST', headers:{{'Content-Type':'application/json','X-SVP-Hub-Token':SVP_HUB_TOKEN}}, body:JSON.stringify({{channel_id:CHANNEL_ID, auto_upload:true}})}});
   const d = await r.json();
-  alert('Đã mở trực tiếp trên trình duyệt ' + (d.browser || 'đã khóa') + ' (' + (d.label || '') + ')! Hãy chuyển sang cửa sổ Brave vừa bật để bấm Allow.');
+  alert('Đã mở trực tiếp trên trình duyệt ' + (d.browser || 'đã khóa') + ' (' + (d.label || '') + ')! Hãy chuyển sang cửa sổ trình duyệt đã khóa để bấm Allow.');
 }}
 async function poll() {{
-  const r = await fetch('/api/batch-status?channel={cid}');
+  const r = await fetch('/api/batch-status?channel=' + encodeURIComponent(CHANNEL_ID));
   const d = await r.json();
   const b = d.batch || {{}};
   const oa = d.oauth || {{}};
   const ob = document.getElementById('oauth_banner');
   if (!oa.authorized) {{
-    ob.innerHTML = '<div style="background:#1F2937;border:1px solid #F59E0B;border-radius:8px;padding:1rem"><p style="margin:0 0 0.75rem 0;color:#FCD34D"><b>Chưa cấp token OAuth API cho kênh <code>{cid}</code>:</b> Bấm nút dưới đây để hệ thống <b>tự gọi thẳng trình duyệt Brave (<code>vutridangvx@gmail.com</code>)</b>, tránh bị mở nhầm sang Chrome!</p><button onclick="openBoundOAuth()" style="background:#238636;color:#fff;border:0;padding:0.65rem 1.2rem;border-radius:6px;font-weight:700;cursor:pointer">🦁 Mở Thẳng Trên Brave (vutridangvx@gmail.com) & Tự Động Đăng</button></div>';
+    ob.innerHTML = '<div style="background:#1F2937;border:1px solid #F59E0B;border-radius:8px;padding:1rem"><p style="margin:0 0 0.75rem 0;color:#FCD34D"><b>Chưa cấp token OAuth API cho kênh <code>' + escHtml(CHANNEL_ID) + '</code>:</b> Bấm nút dưới đây để mở trình duyệt đã khóa theo cấu hình kênh.</p><button onclick="openBoundOAuth()" style="background:#238636;color:#fff;border:0;padding:0.65rem 1.2rem;border-radius:6px;font-weight:700;cursor:pointer">Mở Trình Duyệt Đã Khóa &amp; Tự Động Đăng</button></div>';
   }} else {{
-    ob.innerHTML = '<div style="background:#0D2818;border:1px solid #238636;border-radius:8px;padding:1rem;display:flex;justify-content:space-between;align-items:center"><span>✅ Đã kết nối OAuth kênh <b>' + (oa.yt_channel_title || '') + '</b> (<code>' + (oa.yt_channel_id || '') + '</code>)</span>' + (b.state !== 'running' ? '<button onclick="triggerBatch()" style="background:#238636;color:#fff;border:0;padding:0.55rem 1.1rem;border-radius:6px;font-weight:700;cursor:pointer">▶ Chạy Tự Động Đăng Loạt Tiếp Theo</button>' : '') + '</div>';
+    ob.innerHTML = '<div style="background:#0D2818;border:1px solid #238636;border-radius:8px;padding:1rem;display:flex;justify-content:space-between;align-items:center"><span>✅ Đã kết nối OAuth kênh <b>' + escHtml(oa.yt_channel_title || '') + '</b> (<code>' + escHtml(oa.yt_channel_id || '') + '</code>)</span>' + (b.state !== 'running' ? '<button onclick="triggerBatch()" style="background:#238636;color:#fff;border:0;padding:0.55rem 1.1rem;border-radius:6px;font-weight:700;cursor:pointer">▶ Chạy Tự Động Đăng Loạt Tiếp Theo</button>' : '') + '</div>';
   }}
-  const pct = b.current_percent || 0;
-  let html = '<p><b>Trạng thái:</b> ' + (b.state || 'idle') + '</p>';
-  html += '<p>' + (b.message || '') + '</p>';
+  const pct = Math.max(0, Math.min(100, Number(b.current_percent || 0)));
+  let html = '<p><b>Trạng thái:</b> ' + escHtml(b.state || 'idle') + '</p>';
+  html += '<p>' + escHtml(b.message || '') + '</p>';
   if (b.state === 'running') {{
     html += '<div style="background:#21262D;height:18px;border-radius:9px;overflow:hidden"><div style="background:#238636;height:100%;width:' + pct + '%"></div></div>';
   }}
   if ((b.uploaded || []).length) {{
-    html += '<h3 style="color:#3FB950">✓ Đã tải lên & hẹn giờ (' + b.uploaded.length + '):</h3><ul>';
-    for (const u of b.uploaded) html += '<li><code>' + u.episode_key + '</code> → <a href="' + u.youtube_url + '" target="_blank" style="color:#58A6FF">' + u.youtube_url + '</a> (Hẹn: ' + (u.scheduled_publish_at || '-') + ')</li>';
+    html += '<h3 style="color:#3FB950">✓ Đã tải lên &amp; hẹn giờ (' + b.uploaded.length + '):</h3><ul>';
+    for (const u of b.uploaded) html += '<li><code>' + escHtml(u.episode_key) + '</code> → <a href="' + safeHref(u.youtube_url) + '" target="_blank" style="color:#58A6FF">' + escHtml(u.youtube_url) + '</a> (Hẹn: ' + escHtml(u.scheduled_publish_at || '-') + ')</li>';
     html += '</ul>';
   }}
   if ((b.failed || []).length) {{
     html += '<h3 style="color:#D29922">⚠ Cảnh báo / Chạm trần Quota API ngày:</h3><ul>';
-    for (const f of b.failed) html += '<li><code>' + f.episode_key + '</code>: ' + f.error + '</li>';
+    for (const f of b.failed) html += '<li><code>' + escHtml(f.episode_key) + '</code>: ' + escHtml(f.error) + '</li>';
     html += '</ul>';
   }}
   document.getElementById('box').innerHTML = html;
@@ -3864,10 +3931,19 @@ poll();
             self._send_json({"ok": False, "error": f"Not found: {path}"}, status=404)
 
         def do_POST(self) -> None:  # noqa: N802
-            origin = self.headers.get("Origin") or ""
+            origin = (self.headers.get("Origin") or "").strip()
+            sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             if origin and not _is_allowed_origin(origin):
                 self._send_json({"ok": False, "error": "Origin forbidden"}, status=403)
                 return
+            if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+                self._send_json({"ok": False, "error": "Cross-site request forbidden"}, status=403)
+                return
+            if origin in local_origins or sec_fetch_site == "same-origin":
+                supplied_tok = (self.headers.get("X-SVP-Hub-Token") or "").strip()
+                if not supplied_tok or not hmac.compare_digest(supplied_tok, csrf_token):
+                    self._send_json({"ok": False, "error": "Invalid CSRF token"}, status=403)
+                    return
 
             parsed = urlparse(self.path)
             path = parsed.path
@@ -4188,7 +4264,12 @@ poll();
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
-    return ThreadingHTTPServer((host, port), _HubHandler)
+    srv = ThreadingHTTPServer((host, port), _HubHandler)
+    bound_port = srv.server_address[1]
+    local_origins.clear()
+    local_origins.update({f"http://127.0.0.1:{bound_port}", f"http://localhost:{bound_port}"})
+    port = bound_port
+    return srv
 
 
 # ---------------------------------------------------------------------------
@@ -4711,7 +4792,9 @@ def _apply_review_decision(args: argparse.Namespace, decision: str) -> int:
         payload = find_episode_payload(con, plan_p)
         sg = payload["safety_guard"]
         if decision == "approved":
-            blocks = [b for b in sg.get("block_reasons") or []]
+            pv_errs = list((payload.get("param_verification") or {}).get("errors") or [])
+            ma_errs = list((payload.get("metadata_audit") or {}).get("hard_errors") or [])
+            blocks = [*(sg.get("block_reasons") or []), *pv_errs, *ma_errs]
             if blocks:
                 raise ValueError("Không duyệt được vì còn lỗi chặn:\n  - " + "\n  - ".join(blocks))
             updates: dict[str, Any] = {}

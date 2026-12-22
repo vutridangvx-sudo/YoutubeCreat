@@ -55,6 +55,7 @@ from youtube_publisher import (  # noqa: E402
     prepare_validated_upload_context,
     upload_token_path,
     upsert_channel_binding,
+    upsert_publication_record,
     verify_and_fix_live_video_language,
 )
 
@@ -236,8 +237,8 @@ def _detect_login_or_challenge_gate(url: str, page: Any = None) -> dict[str, Any
             )
             if dom_gate:
                 return {"gated": True, "reason": f"dom:{dom_gate}", "url": url}
-        except Exception:
-            pass
+        except Exception as exc:
+            return {"gated": True, "reason": f"dom_eval_error:{type(exc).__name__}", "url": url}
 
     return {"gated": False, "reason": "", "url": url}
 
@@ -893,8 +894,8 @@ def execute_cdp_studio_upload(
             }
 
         live_ident = _extract_live_studio_identity(page)
-        # If shared browser is currently on a sibling Brand Account, switch via Studio's top-right Avatar menu
-        if expected_uc and live_ident.get("studio_uc_id") != expected_uc:
+        # Switch Brand Account ONLY in an isolated per-channel profile; never mutate shared `cdp_attach` cookies!
+        if mode != "cdp_attach" and expected_uc and live_ident.get("studio_uc_id") != expected_uc:
             cfgs_all = load_all_channel_configs()
             ch_name_cfg = str((cfgs_all.get(cid) or {}).get("channel_name") or "").strip()
             brand_tag_cfg = str((cfgs_all.get(cid) or {}).get("brand_tag") or "").strip()
@@ -1000,6 +1001,26 @@ def execute_cdp_studio_upload(
             time.sleep(1.0)
         if not video_id:
             raise RuntimeError("Không trích xuất được YouTube Video ID sau khi nạp file MP4 vào Studio.")
+
+        # Persist video_id immediately so an interruption mid-upload never orphans the Studio draft.
+        con = get_publish_db(db_path)
+        try:
+            upsert_publication_record(
+                con,
+                episode_key=ctx["episode_key"],
+                channel_id=cid,
+                episode_slug=ctx["episode_slug"],
+                stream_type=ctx["stream_type"],
+                updates={
+                    "publish_status": "uploading",
+                    "youtube_video_id": video_id,
+                    "youtube_url": f"https://youtu.be/{video_id}",
+                    "upload_method": "playwright_cdp",
+                    "uploaded_yt_channel_id": verified_ch["yt_channel_id"],
+                },
+            )
+        finally:
+            con.close()
 
         # 1. Fill Title & Description
         ok_title = _fill_studio_textbox(
@@ -1151,14 +1172,37 @@ def execute_cdp_studio_upload(
                     }
                 }"""
             )
-            # Set Date via datepicker input if present
+            # Set Date via datepicker input: try multi-locale formats until Studio accepts one cleanly.
             _click_visible_selector(page, ["ytcp-visibility-scheduler ytcp-date-picker #datepicker-trigger", "ytcp-visibility-scheduler #datepicker-trigger"])
             time.sleep(0.4)
             date_inp = page.locator("ytcp-date-picker tp-yt-paper-input input, ytcp-date-picker input").first
             if date_inp.count() > 0:
-                date_inp.fill(date_cands[0])
-                date_inp.press("Enter")
-                time.sleep(0.4)
+                date_accepted = False
+                for cand in date_cands:
+                    date_inp.fill(cand)
+                    date_inp.press("Enter")
+                    time.sleep(0.35)
+                    date_ok = bool(
+                        page.evaluate(
+                            """() => {
+                                const dlg = document.querySelector('ytcp-date-picker');
+                                if (!dlg) return true;
+                                if (dlg.hasAttribute('invalid')) return false;
+                                const inp = dlg.querySelector('input');
+                                if (inp && inp.getAttribute('aria-invalid') === 'true') return false;
+                                const errEl = dlg.querySelector('#error-message, .error-message');
+                                if (errEl && (errEl.innerText || '').trim()) return false;
+                                return true;
+                            }"""
+                        )
+                    )
+                    if date_ok:
+                        date_accepted = True
+                        break
+                if not date_accepted:
+                    raise RuntimeError(
+                        f"YouTube Studio không chấp nhận bất kỳ định dạng ngày hẹn giờ nào: {date_cands}"
+                    )
             # Set Time (24h VN local clock)
             page.evaluate(
                 """(tVal) => {
@@ -1189,8 +1233,25 @@ def execute_cdp_studio_upload(
         if not up_wait.get("completed"):
             raise RuntimeError(f"Quá thời gian chờ tải MP4 lên YouTube Studio ({up_wait.get('detail')}).")
 
-        # Click Done / Save / Schedule
-        _click_visible_selector(page, ["ytcp-uploads-dialog #done-button", "#done-button"])
+        # Verify #done-button is enabled before clicking Save / Schedule (fail-closed)
+        done_btn = page.locator("ytcp-uploads-dialog #done-button, #done-button").first
+        done_ready = False
+        for _ in range(10):
+            if done_btn.count() > 0 and done_btn.is_visible():
+                is_dis = bool(
+                    done_btn.evaluate(
+                        """el => Boolean(el.disabled || el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true')"""
+                    )
+                )
+                if not is_dis:
+                    done_ready = True
+                    break
+            time.sleep(0.5)
+        if not done_ready:
+            raise RuntimeError(
+                f"Nút #done-button trên YouTube Studio đang bị khóa/disabled — không xác nhận được trạng thái `{mode_low}` cho `{video_id}`."
+            )
+        done_btn.click()
         time.sleep(2.0)
 
         # Close still-processing or share confirmation dialog cleanly if shown
@@ -1589,12 +1650,11 @@ def update_video_title_cdp(
             }
 
         ident = _extract_live_studio_identity(page)
-        if ident.get("studio_uc_id", "").startswith("UC"):
-            con = get_publish_db(db_path)
-            try:
-                verify_and_bind_live_studio_channel(con, channel_id, ident, cfg=dna)
-            finally:
-                con.close()
+        con = get_publish_db(db_path)
+        try:
+            verify_and_bind_live_studio_channel(con, channel_id, ident, cfg=dna)
+        finally:
+            con.close()
 
         ok_fill = _fill_studio_textbox(
             page,
@@ -1682,12 +1742,11 @@ def probe_studio_video_reach_cdp(
             }
 
         ident = _extract_live_studio_identity(page)
-        if ident.get("studio_uc_id", "").startswith("UC"):
-            con = get_publish_db(db_path)
-            try:
-                verify_and_bind_live_studio_channel(con, channel_id, ident, cfg=dna)
-            finally:
-                con.close()
+        con = get_publish_db(db_path)
+        try:
+            verify_and_bind_live_studio_channel(con, channel_id, ident, cfg=dna)
+        finally:
+            con.close()
 
         extracted = page.evaluate(
             """() => {

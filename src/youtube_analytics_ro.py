@@ -344,7 +344,18 @@ def sync_channel_analytics_api(
     owns_con = con is None
     if con is None:
         con = get_db()
+    try:
+        return _sync_channel_analytics_api_with_con(channel_id, days_back, con)
+    finally:
+        if owns_con:
+            con.close()
 
+
+def _sync_channel_analytics_api_with_con(
+    channel_id: str,
+    days_back: int,
+    con: sqlite3.Connection,
+) -> dict[str, Any]:
     token = get_valid_access_token(channel_id)
     headers = {"Authorization": f"Bearer {token}"}
     end_date = dt.date.today().isoformat()
@@ -452,8 +463,6 @@ def sync_channel_analytics_api(
             reach_job_status = f"reporting_api_http_{jobs_resp.status_code}"
 
     con.commit()
-    if owns_con:
-        con.close()
 
     return {
         "channel_id": channel_id,
@@ -579,6 +588,26 @@ def import_youtube_studio_export(file_path: Path, channel_id: str = "") -> dict[
     c_subs = _resolve_col(headers, "subs")
 
     con = get_db()
+    try:
+        return _import_studio_rows(con, reader, file_path, channel_id, c_vid, c_title, c_imp, c_ctr, c_avd, c_pct, c_wh, c_subs)
+    finally:
+        con.close()
+
+
+def _import_studio_rows(
+    con: sqlite3.Connection,
+    reader: Any,
+    file_path: Path,
+    channel_id: str,
+    c_vid: str | None,
+    c_title: str | None,
+    c_imp: str | None,
+    c_ctr: str | None,
+    c_avd: str | None,
+    c_pct: str | None,
+    c_wh: str | None,
+    c_subs: str | None,
+) -> dict[str, Any]:
     imported = 0
     items: list[dict[str, Any]] = []
 
@@ -626,7 +655,6 @@ def import_youtube_studio_export(file_path: Path, channel_id: str = "") -> dict[
         )
 
     con.commit()
-    con.close()
     return {"file": str(file_path), "channel_id": channel_id, "imported_count": imported, "items": items}
 
 

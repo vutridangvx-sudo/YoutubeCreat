@@ -133,7 +133,9 @@ impl BroadcastPalette {
                     self.navy
                 }
             }
-            _ => Rgba::from_hex(raw).unwrap_or(self.terracotta),
+            _ => Rgba::from_hex(raw)
+                .map(|c| c.sanitize_neon_red(self.terracotta))
+                .unwrap_or(self.terracotta),
         }
     }
 }

@@ -23,8 +23,10 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -173,9 +175,8 @@ def _blind_qa_ok(plan_path: Path) -> tuple[bool, list[str]]:
         res = validate_blind_qa_verdict(plan, plan_path, require_file=True)
         viol = list(res.get("violations") or [])
         return (not viol), viol[:3]
-    except Exception:
-        verdict = plan_path.parent / "verify_sheets" / "blind_qa_verdict.json"
-        return verdict.is_file(), ([] if verdict.is_file() else ["Thiếu verify_sheets/blind_qa_verdict.json"])
+    except Exception as exc:
+        return False, [f"Không kiểm tra được blind_qa_verdict.json (fail-closed): {exc}"]
 
 
 def _qa_failed(stream_dir: Path) -> tuple[bool, str]:
@@ -302,7 +303,16 @@ def load_state() -> dict[str, Any]:
 
 def save_state(state: dict[str, Any]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(state, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=".autorun_state_", suffix=".tmp", dir=str(DATA_DIR))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+        os.replace(tmp_name, STATE_PATH)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
 
 
 def record_attempt(key: str, stage: str, result: str, note: str = "") -> dict[str, Any]:

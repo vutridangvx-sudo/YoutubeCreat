@@ -21,7 +21,7 @@ Rescues high-retention videos whose initial packaging underperformed on YouTube 
          * `language_asset_guard` purity & zero copy-paste artifacts,
          * `youtube_metadata` policy safety (<= 100 chars, no `<` `>`, no rival platform names,
            no NĐ 147/2024 press-impersonation terms),
-         * `packaging_guard` Title <-> Thumbnail synergy (`overlap < 0.45`, preferring `< 0.35`),
+         * `packaging_guard` Title <-> Thumbnail synergy (`overlap < 0.35`),
          * Zero duplicate-title collision across the channel's published/scheduled inventory.
   3. Experiment Ledger, 72h Cooldown & Hard Rotation Cap (`ctr_title_experiments` in `publish_hub.db`):
      - Enforces a `>= 72h` cooldown after every title rotation before re-evaluating.
@@ -204,7 +204,7 @@ def validate_and_score_candidate_title(
     expected_lang: str,
     thumb_core_text: str,
     existing_other_titles_norm: set[str],
-    max_thumb_overlap: float = 0.45,
+    max_thumb_overlap: float = 0.35,
 ) -> dict[str, Any]:
     """
     Validate a single `title_options[idx]` candidate against hard policy, language purity,
@@ -658,6 +658,26 @@ def evaluate_video_ctr_decision(
                 "experiment_id": active_exp["id"],
             }
 
+        # When CTR is unavailable (e.g. opened via cohort_velocity_stall), re-verify view velocity
+        # before rotating again so a breakout title is NEVER overwritten blindly.
+        if ctr_pct is None:
+            if views is not None and channel_median_views is not None and channel_median_views > 0:
+                if float(views) >= 0.35 * float(channel_median_views):
+                    return {
+                        "action": "mark_improved",
+                        "reason": (
+                            f"Tốc độ view đã phục hồi ({views} >= 35% trung vị kênh {channel_median_views:.0f}), "
+                            f"giữ nguyên tiêu đề đang chạy"
+                        ),
+                        "experiment_id": active_exp["id"],
+                    }
+            else:
+                return {
+                    "action": "cooldown_wait",
+                    "reason": "Chưa đủ dữ liệu CTR hoặc trung vị view kênh để đánh giá thí nghiệm — chờ thêm mẫu",
+                    "experiment_id": active_exp["id"],
+                }
+
         # Still underperforming after cooldown
         has_enough_post_sample = (
             new_imp_delta is None or new_imp_delta >= 120 or (impressions or 0) >= min_impressions + 120
@@ -1022,45 +1042,67 @@ def run_ctr_title_refresh_cycle(
         )
 
         dna = cfgs.get(cid) or {}
-        gr_targets = ((dna.get("growth_review") or {}).get("targets") or {})
-        ch_target_ctr = float(gr_targets.get("ctr") or default_target_ctr_pct)
-        # Keep realistic bounds (3.2% .. 5.0%) so an aspirational target never causes unnecessary churn
-        ch_target_ctr = max(3.0, min(5.0, ch_target_ctr))
+        from publish_review_queue import channel_requires_approval
 
-        c_views = channel_cohort_views.get(cid) or []
-        c_median = float(statistics.median(c_views)) if len(c_views) >= 3 else None
+        title_opts_norm = {
+            _norm_title(str(t)) for t in (payload.get("title_options") or []) if str(t).strip()
+        }
+        manual_live_override = bool(live_title and title_opts_norm and _norm_title(live_title) not in title_opts_norm)
+        if channel_requires_approval(dna):
+            decision = {
+                "action": "skip",
+                "reason": "Kênh bật require_human_approval — không tự động xoay tiêu đề live",
+            }
+        elif manual_live_override:
+            decision = {
+                "action": "skip",
+                "reason": "Tiêu đề live nằm ngoài `title_options` (người dùng đã sửa tay) — dừng xoay tự động",
+            }
+        else:
+            gr_targets = ((dna.get("growth_review") or {}).get("targets") or {})
+            ch_target_ctr = float(gr_targets.get("ctr") or default_target_ctr_pct)
+            # Keep realistic bounds (3.2% .. 5.0%) so an aspirational target never causes unnecessary churn
+            ch_target_ctr = max(3.0, min(5.0, ch_target_ctr))
+
+            c_views = channel_cohort_views.get(cid) or []
+            c_median = float(statistics.median(c_views)) if len(c_views) >= 3 else None
+
+            impressions = am.get("impressions")
+            ctr_pct = am.get("ctr_pct")
+            avg_view_pct = am.get("avg_view_pct")
+            views = live.get("views") if live.get("views") is not None else am.get("views")
+
+            decision = evaluate_video_ctr_decision(
+                episode_key=ep_key,
+                channel_id=cid,
+                video_id=vid,
+                age_hours=age_hours,
+                live_title=live_title,
+                current_title_index=cur_idx,
+                impressions=impressions,
+                ctr_pct=ctr_pct,
+                avg_view_pct=avg_view_pct,
+                views=views,
+                channel_median_views=c_median,
+                channel_cohort_size=len(c_views),
+                history=history,
+                next_variant=next_variant,
+                now_utc=eff_now,
+                min_age_hours=min_age_hours,
+                max_age_hours=max_age_hours,
+                cooldown_hours=cooldown_hours,
+                min_impressions=min_impressions,
+                target_ctr_pct=ch_target_ctr,
+                min_avg_view_pct=min_avg_view_pct,
+                max_rotations_per_video=max_rotations_per_video,
+                allow_velocity_fallback=allow_velocity_fallback,
+                auto_revert_worse=auto_revert_worse,
+            )
 
         impressions = am.get("impressions")
         ctr_pct = am.get("ctr_pct")
         avg_view_pct = am.get("avg_view_pct")
         views = live.get("views") if live.get("views") is not None else am.get("views")
-
-        decision = evaluate_video_ctr_decision(
-            episode_key=ep_key,
-            channel_id=cid,
-            video_id=vid,
-            age_hours=age_hours,
-            live_title=live_title,
-            current_title_index=cur_idx,
-            impressions=impressions,
-            ctr_pct=ctr_pct,
-            avg_view_pct=avg_view_pct,
-            views=views,
-            channel_median_views=c_median,
-            channel_cohort_size=len(c_views),
-            history=history,
-            next_variant=next_variant,
-            now_utc=eff_now,
-            min_age_hours=min_age_hours,
-            max_age_hours=max_age_hours,
-            cooldown_hours=cooldown_hours,
-            min_impressions=min_impressions,
-            target_ctr_pct=ch_target_ctr,
-            min_avg_view_pct=min_avg_view_pct,
-            max_rotations_per_video=max_rotations_per_video,
-            allow_velocity_fallback=allow_velocity_fallback,
-            auto_revert_worse=auto_revert_worse,
-        )
 
         item_summary = {
             "episode_key": ep_key,

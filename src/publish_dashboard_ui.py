@@ -13,13 +13,18 @@ Provides 3 dedicated management views at `http://127.0.0.1:8787/`:
 from __future__ import annotations
 
 
-def render_dashboard_html() -> str:
+import html as _html
+
+
+def render_dashboard_html(csrf_token: str = "") -> str:
+    tok_escaped = _html.escape(csrf_token, quote=True)
     return r"""<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SVP Multi-Channel Safety & Publish Control Center</title>
+  <meta name="svp-hub-token" content="__SVP_HUB_TOKEN__" />
+  <title>SVP Multi-Channel Safety & Publish Control Center</title>""".replace("__SVP_HUB_TOKEN__", tok_escaped) + r"""
   <style>
     :root {
       --bg: #0D1117;
@@ -270,6 +275,19 @@ def render_dashboard_html() -> str:
     let AUDIT_LOGS = [];
     let ACTIVE_EXT_KEY = "";
     let SELECTED_KEY = "";
+    const SVP_HUB_TOKEN = (document.querySelector('meta[name="svp-hub-token"]') || {}).content || "";
+    const _origFetch = window.fetch.bind(window);
+    window.fetch = function(input, init) {
+      const opts = Object.assign({}, init || {});
+      const method = String(opts.method || "GET").toUpperCase();
+      const urlStr = typeof input === "string" ? input : (input && input.url ? input.url : "");
+      if (method === "POST" && SVP_HUB_TOKEN && urlStr.startsWith("/api/")) {
+        const hdrs = new Headers(opts.headers || {});
+        hdrs.set("X-SVP-Hub-Token", SVP_HUB_TOKEN);
+        opts.headers = hdrs;
+      }
+      return _origFetch(input, opts);
+    };
 
     function showToast(msg, isErr = false) {
       const el = document.getElementById("toast");

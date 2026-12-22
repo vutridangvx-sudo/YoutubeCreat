@@ -878,13 +878,13 @@ def _check_sibling_channel_duplicates(
         sib_db = DATA_DIR / f"{sib_id}.db"
         if not sib_db.exists():
             continue
+        s_conn: sqlite3.Connection | None = None
         try:
             s_conn = sqlite3.connect(sib_db)
             s_conn.row_factory = sqlite3.Row
             s_cols = {r[1] for r in s_conn.execute("PRAGMA table_info(productions)").fetchall()}
             sel_cols = [c for c in ("run_slug", "title", "project_name", "reference_source_url", "hook_banner") if c in s_cols]
             if not sel_cols:
-                s_conn.close()
                 continue
             for s_row in s_conn.execute(f"SELECT {', '.join(sel_cols)} FROM productions").fetchall():
                 s_slug = str(s_row["run_slug"] or "")
@@ -913,9 +913,11 @@ def _check_sibling_channel_duplicates(
                             f"Trùng chủ đề nặng ({sim_s*100:.0f}%) với kênh anh em cùng thị trường `{sib_id}` (tập `{s_slug}`: '{s_title}')."
                         )
                         matches.append({"kind": "sibling_topic_similarity", "channel": sib_id, "run_slug": s_slug, "overlap": round(sim_s, 3), "title": s_title})
-            s_conn.close()
         except Exception:
             pass
+        finally:
+            if s_conn is not None:
+                s_conn.close()
     return reasons, matches
 
 
@@ -1314,6 +1316,23 @@ def cmd_register_run(run_dir: Path, idea_id: int | None = None, pillar: str = ""
     plan = json.loads((run_dir / "script_plan.json").read_text(encoding="utf-8"))
     plan_cid = (plan.get("channel_id") or os.environ.get("SVP_CHANNEL") or "").strip()
     conn = get_conn(plan_cid)
+    try:
+        return _register_run_with_conn(conn, run_dir, plan, plan_cid, idea_id=idea_id, pillar=pillar)
+    finally:
+        conn.close()
+
+
+def _register_run_with_conn(
+    conn: sqlite3.Connection,
+    run_dir: Path,
+    plan: dict[str, Any],
+    plan_cid: str,
+    *,
+    idea_id: int | None = None,
+    pillar: str = "",
+) -> None:
+    from project_isolation import STREAM_DIR_RE, resolve_canonical_run_slug
+
     backfill_existing_runs(conn, plan_cid)
     build = json.loads((run_dir / "build_result.json").read_text(encoding="utf-8"))
     capcut_path = run_dir / "capcut_result.json"

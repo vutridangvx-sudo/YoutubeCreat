@@ -66,6 +66,20 @@ impl Rgba {
     pub fn is_neon_pure_red(self) -> bool {
         self.r >= 242 && self.g <= 28 && self.b <= 28
     }
+
+    /// Replaces banned neon pure red with broadcast terracotta while keeping alpha intact.
+    pub fn sanitize_neon_red(self, fallback_terracotta: Rgba) -> Self {
+        if self.is_neon_pure_red() {
+            Self {
+                r: fallback_terracotta.r,
+                g: fallback_terracotta.g,
+                b: fallback_terracotta.b,
+                a: self.a,
+            }
+        } else {
+            self
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

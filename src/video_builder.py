@@ -4986,6 +4986,31 @@ async def build_pipeline(
             hf = ec.get("hyperframes")
             if isinstance(hf, dict):
                 hf.setdefault("target_market", plan_target_market)
+    else:
+        # Defense-in-depth: force Vietnam sovereignty defaults on every shot for `vi` channels.
+        for ec in effective_clips:
+            ko = ec.get("kinetic_overlay")
+            if isinstance(ko, dict):
+                ko_mode = str(ko.get("mode") or ko.get("type") or "").strip().lower()
+                ko["target_market"] = "vi"
+                ko["map_standard"] = ""
+                if ko_mode == "map_zoom":
+                    ko["show_vn_islands"] = True
+                    ko["lang"] = "vi"
+            vl = ec.get("visual_layer")
+            if isinstance(vl, dict):
+                vl_type = str(vl.get("type") or "").strip().lower()
+                if vl_type in ("map", "hyperframes"):
+                    vl["target_market"] = "vi"
+                    vl["map_standard"] = ""
+                    if vl_type == "map":
+                        vl["show_vn_islands"] = True
+                        vl["lang"] = "vi"
+            hf = ec.get("hyperframes")
+            if isinstance(hf, dict):
+                hf["target_market"] = "vi"
+                hf["map_standard"] = ""
+                hf["show_vn_islands"] = True
 
     enable_fa = bool(plan.get("enable_field_audio", False))
     rendered_segments_meta: list[dict[str, Any]] | None = None

@@ -692,7 +692,8 @@ impl PreparedChart {
                     let is_hi = it.highlight
                         || (hi_idx >= 0 && (i as isize) == hi_idx)
                         || (!hi_lbl.is_empty() && lbl.to_ascii_lowercase().contains(&hi_lbl));
-                    let col = Rgba::from_hex(&it.color);
+                    let col = Rgba::from_hex(&it.color)
+                        .map(|c| c.sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31)));
                     (lbl, it.value, col, is_hi)
                 })
                 .collect()
@@ -1039,7 +1040,9 @@ impl PreparedChart {
             if let Some(m_idx) = x_labels.iter().position(|l| l == &target_s) {
                 if exact_pos >= (m_idx as f64) {
                     let mx = cx + cw * ((m_idx as f32) / ((n_pts - 1) as f32));
-                    let m_col = Rgba::from_hex(&ms.color).unwrap_or(Rgba::rgb(0xC8, 0x4B, 0x31));
+                    let m_col = Rgba::from_hex(&ms.color)
+                        .map(|c| c.sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31)))
+                        .unwrap_or(Rgba::rgb(0xC8, 0x4B, 0x31));
                     draw_dashed_line(surface, mx, cy, mx, base_y, 2.0, m_col.with_opacity(op), scale);
                     if !ms.label.trim().is_empty() {
                         let m_st = TextStyle {
@@ -1066,6 +1069,7 @@ impl PreparedChart {
                 continue;
             }
             let col = Rgba::from_hex(&sr.color)
+                .map(|c| c.sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31)))
                 .unwrap_or(self.palette.series_colors[s_idx % self.palette.series_colors.len()]);
             let mut pts: Vec<(f32, f32, f64)> = Vec::new();
 
@@ -1427,7 +1431,8 @@ impl PreparedChart {
                     .nodes
                     .iter()
                     .find(|nd| nd.name == node_names[ni])
-                    .and_then(|nd| Rgba::from_hex(&nd.color));
+                    .and_then(|nd| Rgba::from_hex(&nd.color))
+                    .map(|c| c.sanitize_neon_red(Rgba::rgb(0xC8, 0x4B, 0x31)));
                 let col = declared_col
                     .unwrap_or(self.palette.series_colors[ni % self.palette.series_colors.len()]);
                 node_rects[ni] = (nx, cy, nh, col);

@@ -182,17 +182,17 @@ pub fn evaluate_frame_batch(
     let mut hints = Vec::new();
 
     if max_neon > 0.002 {
-        score -= 18.0;
-        warnings.push(format!(
+        score -= 25.0;
+        violations.push(format!(
             "Phát hiện màu đỏ neon #FF0000 ({:.2}% diện tích) vượt chuẩn chống AI-Slop.",
             max_neon * 100.0
         ));
         hints.push("Chuyển màu nhấn đỏ tươi #FF0000 sang Đỏ Đất #C84B31 hoặc #B83B2E.".to_string());
     }
-    if max_red > 0.12 {
+    if max_red > 0.05 {
         score -= 12.0;
         warnings.push(format!(
-            "Tỷ lệ điểm ảnh đỏ cao ({:.1}% > trần khuyến nghị 5–12% của luật 75/20/5).",
+            "Tỷ lệ điểm ảnh đỏ cao ({:.1}% > trần khuyến nghị 5% của luật 75/20/5).",
             max_red * 100.0
         ));
         hints.push("Giảm diện tích nền đỏ đặc; chỉ dùng Đỏ Đất cho thanh nhấn <= 5% khung hình.".to_string());
@@ -429,4 +429,36 @@ pub fn audit_media_file(
     rep.width = orig_w;
     rep.height = orig_h;
     Ok(rep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_neon_pure_red_is_hard_violation_and_red_warning_at_5pct() {
+        let mut frame = vec![0xF7_u8; 20 * 20 * 4];
+        // Put 10 pure neon #FF0000 pixels (2.5% > 0.2%)
+        for i in 0..10 {
+            frame[i * 4] = 255;
+            frame[i * 4 + 1] = 0;
+            frame[i * 4 + 2] = 0;
+            frame[i * 4 + 3] = 255;
+        }
+        let rep = evaluate_frame_batch(&[frame], 20, 20, LoudnessTelemetry::default());
+        assert!(!rep.passed);
+        assert!(rep.violations.iter().any(|v| v.contains("#FF0000")));
+
+        // Put 24 broadcast terracotta pixels (6% > 5%, zero neon red) -> warning, not hard violation
+        let mut terra = vec![0xF7_u8; 20 * 20 * 4];
+        for i in 0..24 {
+            terra[i * 4] = 0xC8;
+            terra[i * 4 + 1] = 0x4B;
+            terra[i * 4 + 2] = 0x31;
+            terra[i * 4 + 3] = 255;
+        }
+        let rep_t = evaluate_frame_batch(&[terra], 20, 20, LoudnessTelemetry::default());
+        assert!(rep_t.violations.is_empty());
+        assert!(rep_t.warnings.iter().any(|w| w.contains("5%")));
+    }
 }
