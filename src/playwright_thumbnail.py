@@ -42,6 +42,7 @@ VENDOR_DIR = ROOT_DIR / "assets" / "graphics" / "vendor"
 STUDIO_TEMPLATES = (
     "vi_vivid_impact",
     "ja_jouhou_bold",
+    "ja_roudoku_senior",
     "pl_yellow_bar",
     "pl_sticky_map",
     "cosmic_awe_top",
@@ -97,6 +98,13 @@ CHANNEL_STUDIO_PROFILES: dict[str, dict[str, Any]] = {
         "accent_color": "#F0BD4F",
         "secondary_color": "#38BDF8",
     },
+    "otonano_tomoshibi_jp": {
+        "market": "ja",
+        "default_template": "ja_roudoku_senior",
+        "ab_templates": ("ja_roudoku_senior", "ja_jouhou_bold", "editorial_dossier"),
+        "accent_color": "#FF2424",
+        "secondary_color": "#FFFFFF",
+    },
     "mapa_ekonomii_pl": {
         "market": "pl",
         "default_template": "pl_sticky_map",
@@ -151,6 +159,8 @@ def resolve_channel_default_template(channel_id: str, dna: dict[str, Any] | None
     market = str((dna or {}).get("target_market") or (dna or {}).get("language") or "").strip().lower()
     archetype = str(((dna or {}).get("compliance_policy") or {}).get("production_archetype") or "").strip().lower()
     if market == "ja":
+        if archetype == "illustrated_storytelling":
+            return "ja_roudoku_senior"
         return "ja_jouhou_bold"
     if market == "pl":
         if archetype == "map_motion_doc":
@@ -187,8 +197,13 @@ def resolve_channel_ab_templates(channel_id: str, dna: dict[str, Any] | None = N
     return (primary, fallbacks[0], fallbacks[1])
 
 
-def _has_cjk(text: str) -> bool:
-    return bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", text or ""))
+def _has_cjk(text: str) -> str:
+    s = text or ""
+    if re.search(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]", s):
+        return "ko"
+    if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", s):
+        return "ja"
+    return ""
 
 
 def _get_grain_uri() -> str:
@@ -535,7 +550,7 @@ def _common_base_css(font_css: str, grain_uri: str, w: int, h: int) -> str:
       height: {h}px;
       overflow: hidden;
       background: #121210;
-      font-family: 'BeVietnamPro', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', sans-serif;
+      font-family: 'BeVietnamPro', 'Malgun Gothic', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', sans-serif;
       -webkit-font-smoothing: antialiased;
       text-rendering: geometricPrecision;
     }}
@@ -844,7 +859,159 @@ def _render_vi_vivid_impact_html(
 
 
 # ==============================================================================
-# 2. JAPANESE MARKET WINNER: `ja_jouhou_bold`
+# 2. JAPANESE MARKET WINNER: `ja_jouhou_bold` & `ja_roudoku_senior`
+def _render_ja_roudoku_senior_html(
+    *,
+    w: int,
+    h: int,
+    bg_uri: str,
+    photo_filter: str,
+    cutout_uri: str,
+    kicker: str,
+    metric: str,
+    headline: str,
+    accent_hex: str,
+    font_css: str,
+    grain_uri: str,
+) -> str:
+    """
+    Japanese Senior Roudoku 150K-View Winner (`シニアのスカッと朗読` DNA):
+      - Full-bleed bright bust-up confrontation scene leaving the center 66% 100% unobstructed (zero dark middle boxes).
+      - Top full-width single-line bar: Pure White `#FFFFFF` Extra-Black Kaku-Gothic with massive 20px pitch-black stroke (villain quote / premise).
+      - Bottom full-width single-line bar: Vivid Crimson `#FF2020` (or warm gold override) Extra-Black Kaku-Gothic with 22px pitch-black stroke (protagonist move / shocking consequence).
+    """
+    top_text = (metric or "").strip()
+    bot_text = (headline or "").strip()
+    if not top_text and bot_text:
+        parts = _split_headline_lines(bot_text, max_lines=2)
+        if len(parts) == 2:
+            top_text, bot_text = parts[0], parts[1]
+    top_size = 104 if len(top_text) <= 12 else (92 if len(top_text) <= 15 else 82)
+    bot_size = 116 if len(bot_text) <= 11 else (100 if len(bot_text) <= 14 else 88)
+    bot_color = accent_hex if (accent_hex and accent_hex.upper() not in ("#D8A23A", "#1D4E89")) else "#FF2222"
+
+    kicker_clean = (kicker or "").strip()
+    kicker_html = (
+        f'<div class="jr-kicker ja-font">{_esc(kicker_clean)}</div>'
+        if kicker_clean
+        else ""
+    )
+    top_html = (
+        f'<div class="jr-top-wrap"><div class="jr-top-line ja-font" data-autofit="1" data-max-width="{w - 64}" data-min-size="54" style="font-size:{top_size}px;">{_esc(top_text)}</div></div>'
+        if top_text
+        else ""
+    )
+    bot_html = (
+        f'<div class="jr-bot-wrap"><div class="jr-bot-line ja-font" data-autofit="1" data-max-width="{w - 360}" data-min-size="52" style="font-size:{bot_size}px; color:{bot_color};">{_esc(bot_text)}</div></div>'
+        if bot_text
+        else ""
+    )
+    cutout_html = f'<img class="jr-cutout" src="{cutout_uri}" alt="">' if cutout_uri else ""
+
+    return f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+{_common_base_css(font_css, grain_uri, w, h)}
+.ja-font {{
+  font-family: 'NotoSansJP', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo', sans-serif;
+  font-weight: 900;
+  font-variation-settings: 'wght' 900;
+  letter-spacing: 0.01em;
+}}
+.bg-photo {{
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: {photo_filter};
+  z-index: 1;
+}}
+/* Subtle top & bottom edge feather only — middle 68% stays 100% bright & crisp */
+.jr-edge-guard {{
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background:
+    linear-gradient(180deg, rgba(10, 8, 8, 0.34) 0%, rgba(10, 8, 8, 0.0) 21%, rgba(10, 8, 8, 0.0) 76%, rgba(10, 8, 8, 0.44) 100%);
+}}
+.jr-cutout {{
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  height: 92%;
+  width: auto;
+  z-index: 3;
+  object-fit: contain;
+  filter: drop-shadow(-8px 8px 18px rgba(0,0,0,0.55));
+}}
+.jr-top-wrap {{
+  position: absolute;
+  top: 14px;
+  left: 28px;
+  right: 28px;
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}}
+.jr-top-line {{
+  color: #FFFFFF;
+  white-space: nowrap;
+  line-height: 1.08;
+  -webkit-text-stroke: 21px #050505;
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 6px 0 #050505) drop-shadow(0 10px 18px rgba(0,0,0,0.68));
+}}
+.jr-bot-wrap {{
+  position: absolute;
+  bottom: 20px;
+  left: 28px;
+  right: 332px;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: left;
+}}
+.jr-bot-line {{
+  white-space: nowrap;
+  line-height: 1.08;
+  -webkit-text-stroke: 23px #050505;
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 6px 0 #050505) drop-shadow(0 0 3px rgba(255,255,255,0.45)) drop-shadow(0 12px 20px rgba(0,0,0,0.78));
+}}
+.jr-kicker {{
+  position: absolute;
+  top: 138px;
+  right: 26px;
+  z-index: 6;
+  background: #FFFDF7;
+  color: #C81E1E;
+  border: 5px solid #111111;
+  border-radius: 999px;
+  padding: 10px 16px;
+  font-size: 34px;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: 0.06em;
+  box-shadow: 0 8px 18px rgba(0,0,0,0.45);
+}}
+</style></head>
+<body>
+  <div class="canvas">
+    <img class="bg-photo" src="{bg_uri}" alt="">
+    <div class="jr-edge-guard"></div>
+    {cutout_html}
+    {kicker_html}
+    {top_html}
+    {bot_html}
+    <div class="grain-overlay"></div>
+  </div>
+  {_autofit_script()}
+</body></html>"""
 #    (2-Tier High-Contrast Dark-Mode Escape:
 #     Left: 0deg Heavy Gothic Yellow #FFD400 thick-black-outlined Line 1 +
 #     solid Alarm-Red #D90429 white-text Banner Line 2 (NO kicker/top-bar/navy-box)
@@ -2873,14 +3040,14 @@ def _compose_html_for_spec(
             pass
     if not is_long:
         active_pil = _prepare_vertical_bg_pil(active_pil, target_w=w, target_h=h)
-    if template == "ja_jouhou_bold":
+    if template in ("ja_jouhou_bold", "ja_roudoku_senior"):
         photo_filter = _compute_adaptive_photo_filter(
             active_pil,
-            base_sat=1.26,
-            target_luma=130.0,
+            base_sat=1.24 if template == "ja_roudoku_senior" else 1.26,
+            target_luma=138.0 if template == "ja_roudoku_senior" else 130.0,
             is_long=is_long,
-            min_brightness=1.15,
-            min_contrast=1.18,
+            min_brightness=1.12 if template == "ja_roudoku_senior" else 1.15,
+            min_contrast=1.14 if template == "ja_roudoku_senior" else 1.18,
         )
     else:
         photo_filter = _compute_adaptive_photo_filter(active_pil, is_long=is_long)
@@ -3006,6 +3173,20 @@ def _compose_html_for_spec(
             font_css=font_css,
             grain_uri=grain_uri,
             right_overlay=spec.get("right_overlay"),
+        )
+    elif template == "ja_roudoku_senior":
+        html_doc = _render_ja_roudoku_senior_html(
+            w=w,
+            h=h,
+            bg_uri=bg_uri,
+            photo_filter=photo_filter,
+            cutout_uri=cutout_uri,
+            kicker=kicker,
+            metric=metric,
+            headline=headline,
+            accent_hex=accent_hex,
+            font_css=font_css,
+            grain_uri=grain_uri,
         )
     elif template == "pl_yellow_bar":
         html_doc = _render_pl_yellow_bar_html(

@@ -142,13 +142,28 @@ def _hex_to_rgb(hex_color: str, fallback: tuple[int, int, int]) -> tuple[int, in
     return fallback
 
 
-def _has_cjk(text: str) -> bool:
-    return bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", text or ""))
+def _has_cjk(text: str) -> str:
+    s = text or ""
+    if re.search(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]", s):
+        return "ko"
+    if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", s):
+        return "ja"
+    return ""
 
 
-def _load_font(weight: str, size: int, prefer_cjk: bool = False) -> ImageFont.FreeTypeFont:
+def _load_font(weight: str, size: int, prefer_cjk: bool | str = False) -> ImageFont.FreeTypeFont:
     candidates: list[Path] = []
-    if prefer_cjk:
+    if prefer_cjk == "ko":
+        candidates.extend(
+            [
+                PROJECT_FONT_DIR / "NotoSansKR-Bold.ttf",
+                FONT_DIR_WIN / "malgunbd.ttf",
+                FONT_DIR_WIN / "malgun.ttf",
+                Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
+                Path("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
+            ]
+        )
+    elif prefer_cjk:
         candidates.extend(
             [
                 PROJECT_FONT_DIR / "NotoSansJP-Bold.ttf",
@@ -1323,6 +1338,7 @@ def build_thumbnail_from_plan(
         "short_vertical",
         "vi_vivid_impact",
         "ja_jouhou_bold",
+        "ja_roudoku_senior",
         "pl_yellow_bar",
         "pl_sticky_map",
         "cosmic_awe_top",
@@ -1905,6 +1921,7 @@ def main() -> None:
         choices=[
             "vi_vivid_impact",
             "ja_jouhou_bold",
+            "ja_roudoku_senior",
             "pl_yellow_bar",
             "pl_sticky_map",
             "cosmic_awe_top",

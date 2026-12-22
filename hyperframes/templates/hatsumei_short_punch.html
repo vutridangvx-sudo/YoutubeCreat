@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{WIDTH}}, height={{HEIGHT}}" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/vendor/motion_math.js"></script>
+    <style>
+      /* 発明記録 Short (9:16) — ONE big fact on a full-bleed archival plate.
+         Safe zones (1080x1920): top 0-360 = branding, bottom 1160-1920 = telop + YouTube UI.
+         Nothing in this template draws in those zones except the plate itself.
+         Props: image_path, grade, move, focus_x, focus_y, layout ("stat"|"versus"|"name"),
+           kicker, number, count_to, unit, label, sub,
+           a_label, a_value, b_label, b_value, ratio_text, super_role, super_name, super_years */
+      @font-face {
+        font-family: "HatsumeiSerif";
+        src: url("assets/fonts/NotoSerifJP-Bold.ttf") format("truetype"), local("Yu Mincho Demibold"),
+          local("YuMincho-Demibold"), local("Yu Mincho"), local("MS PMincho");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "BarlowCondensed";
+        src: url("assets/fonts/BarlowCondensed-Bold.ttf") format("truetype");
+        font-weight: 700;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "IBMPlexMono";
+        src: url("assets/fonts/IBMPlexMono-500.ttf") format("truetype");
+        font-weight: 500;
+        font-display: block;
+      }
+      :root {
+        --sumi: #141413; --washi: #f2ede3; --kin: #d8a23a; --muted: rgba(242, 237, 227, 0.74);
+        --serif: "HatsumeiSerif", "Yu Gothic", "YuGothic", "Meiryo", sans-serif;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body, #root {
+        width: {{WIDTH}}px; height: {{HEIGHT}}px; overflow: hidden; background: var(--sumi); color: var(--washi);
+        font-family: "Yu Gothic", "YuGothic", "Meiryo", sans-serif;
+      }
+      #root { position: relative; }
+      .plate { position: absolute; inset: 0; overflow: hidden; }
+      .plate img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; will-change: transform; }
+      .grade-warm img { filter: sepia(0.14) saturate(0.88) contrast(1.06) brightness(0.8); }
+      .grade-mono img { filter: grayscale(1) sepia(0.2) contrast(1.12) brightness(0.78); }
+      .grade-natural img { filter: contrast(1.04) brightness(0.84); }
+      .scrim {
+        position: absolute; inset: 0; pointer-events: none;
+        background: linear-gradient(180deg, rgba(20, 20, 19, 0.78) 0%, rgba(20, 20, 19, 0.15) 22%, rgba(20, 20, 19, 0.3) 45%, rgba(20, 20, 19, 0.82) 72%, rgba(20, 20, 19, 0.92) 100%);
+      }
+      .zone { position: absolute; left: 72px; right: 168px; top: 360px; height: 772px; display: flex; flex-direction: column; justify-content: flex-end; gap: 18px; transform-origin: bottom left; }
+      .zone > * { flex-shrink: 0; }
+      .kicker { display: flex; align-items: center; gap: 16px; font-family: "IBMPlexMono", monospace; font-size: 34px; color: var(--kin); letter-spacing: 0.14em; }
+      .kicker i { width: 56px; height: 3px; background: var(--kin); display: block; transform-origin: left center; }
+      .num-row { display: flex; white-space: nowrap; align-items: baseline; gap: 18px; text-shadow: 0 4px 30px rgba(0, 0, 0, 0.7); }
+      .num { font-family: "BarlowCondensed", "IBMPlexMono", monospace; font-weight: 700; font-size: 380px; line-height: 0.9; letter-spacing: 0.01em; }
+      .unit { font-family: var(--serif); font-size: 120px; font-weight: 700; color: var(--kin); }
+      .label { font-family: var(--serif); font-size: 62px; font-weight: 700; letter-spacing: 0.08em; line-height: 1.3; text-shadow: 0 3px 20px rgba(0, 0, 0, 0.7); }
+      .sub { font-size: 34px; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; line-height: 1.5; }
+      .rule { height: 3px; background: rgba(242, 237, 227, 0.4); transform-origin: left center; }
+      /* versus */
+      .vs { display: flex; flex-direction: column; gap: 10px; }
+      .vs-row { display: flex; flex-direction: column; gap: 2px; text-shadow: 0 3px 24px rgba(0, 0, 0, 0.75); }
+      .vs-lbl { font-size: 36px; font-weight: 700; color: var(--muted); letter-spacing: 0.1em; }
+      .vs-val { font-family: var(--serif); font-weight: 700; line-height: 1.05; }
+      .vs-a .vs-val { font-size: 120px; color: var(--washi); }
+      .vs-b .vs-val { font-size: 190px; color: var(--kin); }
+      .ratio { align-self: flex-start; font-family: "IBMPlexMono", monospace; font-size: 40px; color: var(--sumi); background: var(--kin); padding: 8px 22px; letter-spacing: 0.08em; }
+      /* name */
+      .nm-role { font-size: 38px; font-weight: 700; color: var(--muted); letter-spacing: 0.08em; }
+      .nm-name { font-family: var(--serif); font-size: 150px; font-weight: 700; letter-spacing: 0.1em; line-height: 1.1; text-shadow: 0 4px 30px rgba(0, 0, 0, 0.7); }
+      .nm-years { font-family: "IBMPlexMono", monospace; font-size: 38px; color: var(--kin); letter-spacing: 0.14em; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="{{DURATION}}" data-width="{{WIDTH}}" data-height="{{HEIGHT}}">
+      <div class="plate" id="plate"><img id="photo" src="" alt="" /></div>
+      <div class="scrim"></div>
+      <div class="zone" id="zone"></div>
+    </div>
+    <script>
+      /*__HF_PROPS_INJECT__*/
+      window.__timelines = window.__timelines || {};
+      const props = window.__HF_PROPS__ || {};
+      const dur = Number("{{DURATION}}") || 4.0;
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s ?? "").replace(/[<>&]/g, "");
+
+      const grade = ["warm", "mono", "natural"].includes(props.grade) ? props.grade : "warm";
+      $("plate").classList.add("grade-" + grade);
+      const src = props.image_data_uri || props.image_url || "";
+      if (src) $("photo").src = src;
+      const fx = Math.min(1, Math.max(0, Number(props.focus_x ?? 0.5)));
+      const fy = Math.min(1, Math.max(0, Number(props.focus_y ?? 0.4)));
+      $("photo").style.objectPosition = `${fx * 100}% ${fy * 100}%`;
+      $("photo").style.transformOrigin = `${fx * 100}% ${fy * 100}%`;
+
+      const layout = String(props.layout || "stat");
+      const kick = props.kicker ? `<div class="kicker" id="kick"><i></i><span>${esc(props.kicker)}</span></div>` : "";
+      let html = kick;
+      if (layout === "versus") {
+        html += `<div class="vs">
+          <div class="vs-row vs-a" id="vsa"><div class="vs-lbl">${esc(props.a_label)}</div><div class="vs-val">${esc(props.a_value)}</div></div>
+          ${props.ratio_text ? `<div class="ratio" id="ratio">${esc(props.ratio_text)}</div>` : ""}
+          <div class="vs-row vs-b" id="vsb"><div class="vs-lbl">${esc(props.b_label)}</div><div class="vs-val">${esc(props.b_value)}</div></div>
+        </div>`;
+      } else if (layout === "name") {
+        html += `<div class="nm-role" id="nmr">${esc(props.super_role)}</div><div class="nm-name" id="nmn">${esc(props.super_name)}</div><div class="nm-years" id="nmy">${esc(props.super_years)}</div>`;
+      } else {
+        html += `<div class="num-row" id="numrow"><span class="num" id="num">${esc(props.number)}</span><span class="unit" id="unit">${esc(props.unit)}</span></div>`;
+      }
+      if (props.label) html += `<div class="rule" id="rule"></div><div class="label" id="label">${esc(props.label)}</div>`;
+      if (props.sub) html += `<div class="sub" id="sub">${esc(props.sub)}</div>`;
+      $("zone").innerHTML = html;
+
+      // Auto-fit the number row to the safe width (e.g. "20,000" + unit).
+      if ($("numrow")) {
+        const maxW = $("zone").clientWidth;
+        const num = $("num");
+        const unit = $("unit");
+        let fs = 380;
+        for (let i = 0; i < 12 && $("numrow").scrollWidth > maxW; i++) {
+          fs = Math.floor(fs * 0.9);
+          num.style.fontSize = fs + "px";
+          unit.style.fontSize = Math.max(64, Math.floor(fs * 0.32)) + "px";
+        }
+      }
+      if (props.position === "upper") {
+        $("zone").style.height = "510px";
+      }
+      function fitZone() {
+        const zone = $("zone");
+        const children = Array.from(zone.children);
+        const height = zone.clientHeight - Math.min(0, ...children.map(el => el.offsetTop));
+        zone.style.transform = "scale(" + Math.min(1, zone.clientHeight / height, zone.clientWidth / zone.scrollWidth) + ")";
+      }
+      fitZone();
+      document.fonts.ready.then(fitZone);
+      const tl = gsap.timeline({ paused: true });
+      const move = String(props.move || "push_in");
+      const dir = { push_in: [1.04, 1.16], pull_out: [1.16, 1.04] }[move] || [1.1, 1.1];
+      const pan = { pan_left: [4, -4], pan_right: [-4, 4] }[move] || [0, 0];
+      tl.fromTo("#photo", { scale: dir[0], xPercent: pan[0] }, { scale: dir[1], xPercent: pan[1], duration: dur, ease: "sine.inOut" }, 0);
+      if ($("kick")) {
+        tl.fromTo("#kick", { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 0.15);
+        tl.fromTo("#kick i", { scaleX: 0 }, { scaleX: 1, duration: 0.4, ease: "power3.out" }, 0.2);
+      }
+      if (layout === "stat") {
+        const to = Number(props.count_to);
+        if (Number.isFinite(to) && props.count_to !== undefined) {
+          const o = { v: 0 };
+          const dec = Number(props.decimals || 0);
+          tl.to(o, { v: to, duration: Math.min(1.3, dur * 0.4), ease: "power3.out", onUpdate: () => { $("num").textContent = o.v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec }); } }, 0.25);
+        }
+        tl.fromTo("#numrow", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 0.2);
+      } else if (layout === "versus") {
+        tl.fromTo("#vsa", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 0.25);
+        if ($("ratio")) tl.fromTo("#ratio", { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.35, ease: "power2.out" }, Math.min(1.2, dur * 0.35));
+        tl.fromTo("#vsb", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, Math.min(1.5, dur * 0.42));
+      } else {
+        tl.fromTo("#nmr", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }, 0.25);
+        tl.fromTo("#nmn", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 0.4);
+        tl.fromTo("#nmy", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "power2.out" }, 0.9);
+      }
+      if ($("rule")) tl.fromTo("#rule", { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.out" }, 0.7);
+      if ($("label")) tl.fromTo("#label", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.5, ease: "power2.out" }, 0.85);
+      if ($("sub")) tl.fromTo("#sub", { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "power2.out" }, 1.2);
+      tl.set({}, {}, dur);
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

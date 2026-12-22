@@ -55,6 +55,7 @@ from trend_forecaster import (
     fast_youtube_flat_probe,
     fast_youtube_shorts_probe,
     is_forbidden_off_brand,
+    is_youtube_bot_blocked,
 )
 
 console = Console()
@@ -382,6 +383,7 @@ _GEO_ENGLISH_NAME: dict[str, str] = {
     "cn": "China",
     "de": "Germany",
     "kr": "South Korea",
+    "kp": "North Korea",
     "sg": "Singapore",
     "uk": "UK",
     "fr": "France",
@@ -402,10 +404,12 @@ _EXPLICIT_GEO_CUES: list[tuple[str, tuple[str, ...]]] = [
     ("jp", ("nhật bản", "japan", "tokyo", "osaka", "kyoto", "nagoya", "nhk", "nikkei", "日本", "東京", "大阪", "日本の", "japonia", "japonii", "japoński", "tokio")),
     ("pl", ("ba lan", "poland", "polska", "polski", "polsce", "polską", "warszawa", "warszawie", "warsaw", "kraków", "krakowie", "krakow", "gdańsk", "gdansk", "wrocław", "wroclaw", "wisłą", "ポーランド", "ワルシャワ")),
     ("id", ("indonesia", "jakarta", "surabaya", "nusantara", "インドネシア", "indonezja", "indonezji")),
+    # North Korea before South Korea: PL/VI/JA inflections ("Korei Północnej", "KRLD") must not fall back to home market.
+    ("kp", ("triều tiên", "bình nhưỡng", "north korea", "pyongyang", "dprk", "北朝鮮", "平壌", "korea północna", "korei północnej", "koreą północną", "koreę północną", "krld", "pjongjang", "phenian", "kim ir sen", "kim dzong")),
+    ("kr", ("hàn quốc", "seoul", "samsung", "south korea", "韓国", "ソウル", "korea południowa", "korei południowej", "koreą południową", "koreę południową", "seul", "seulu", "bank korei", "banku korei", "bank of korea", "hyundai", "chaebol", "czebol")),
     ("us", ("hoa kỳ", "nước mỹ", "tại mỹ", "ở mỹ", "new york", "manhattan", "washington", "stanford", "massachusetts", "mit", "silicon valley", "wall street", "アメリカ", "米国", "ニューヨーク", "united states", "usa", "stany zjednoczone", "stanach zjednoczonych", "ameryk")),
     ("cn", ("trung quốc", "bắc kinh", "thượng hải", "thâm quyến", "china", "beijing", "shanghai", "shenzhen", "中国", "北京", "上海", "深圳", "chiny", "chinach", "chiński", "pekin")),
     ("de", ("nước đức", "tại đức", "berlin", "munich", "volkswagen", "germany", "ドイツ", "ベルリン", "niemcy", "niemczech", "niemiecki")),
-    ("kr", ("hàn quốc", "seoul", "samsung", "south korea", "韓国", "ソウル", "korea południowa", "korei południowej", "seul")),
     ("sg", ("singapore", "marina bay", "シンガポール", "singapur")),
     ("uk", ("anh quốc", "luân đôn", "london", "britain", "イギリス", "ロンドン", "wielka brytania", "wielkiej brytanii", "londyn")),
     ("fr", ("nước pháp", "tại pháp", "paris", "france", "フランス", "パリ", "francja", "francji", "paryż")),
@@ -703,6 +707,7 @@ def decompose_plan_to_shot_sheet(
         narr = str(sc.get("narration") or "").strip()
         vis_intent = str(sc.get("visual_intent") or "").strip()
         explicit_qs = [str(q).strip() for q in (sc.get("search_queries") or []) if str(q).strip()]
+        broll_qs = [str(q).strip() for q in (sc.get("broll_queries") or []) if str(q).strip()]
         is_cjk = target_mkt in ("ja", "zh") or _is_cjk(narr)
 
         chunks = split_narration_to_beats(narr, is_cjk=is_cjk, max_beat_sec=max_beat_sec, speed=speed)
@@ -725,6 +730,12 @@ def decompose_plan_to_shot_sheet(
                 episode_context=episode_topic,
                 target_market=target_mkt,
             )
+            if broll_qs:
+                rot = (b_idx - 1) % len(broll_qs)
+                rotated_broll = broll_qs[rot:] + broll_qs[:rot]
+                # Prepend explicit English broll_queries ahead of generic CJK sentence fallbacks
+                non_prose_qs = [q for q in qs if not (_is_cjk(q) and any(p in q for p in ("。", "、", "？", "?")) and len(q) > 16)]
+                qs = list(dict.fromkeys([*rotated_broll[:1], *non_prose_qs, *rotated_broll[1:]]))[:3]
             beats.append(
                 {
                     "shot_num": global_idx,
@@ -784,6 +795,345 @@ def _compact_photo_query(query: str, max_words: int = 3) -> str:
     if not kept:
         kept = raw_words
     return " ".join(kept[:max_words])
+
+
+_VIDEO_QUERY_NOISE_WORDS = _PHOTO_NOISE_WORDS | frozenset(
+    {
+        "high", "speed", "massive", "mega", "deep", "blue", "calm", "wide",
+        "exterior", "lighting", "view", "sunset", "dusk", "night", "sailing",
+        "entering", "loading", "crossing", "international", "documentary",
+    }
+)
+_ALLOWED_OPEN_VIDEO_EXTS = {".webm", ".mp4", ".ogv", ".ogg", ".mpg", ".mpeg", ".mov"}
+_NASA_TRIGGER_KW = (
+    "space", "earth", "globe", "satellite", "orbit", "ocean", "sea", "night lights",
+    "cosmos", "universe", "planet", "solar", "astronomy", "tectonic", "research vessel",
+)
+
+
+def _compact_open_video_queries(query: str) -> list[str]:
+    q = (query or "").strip()
+    if not q:
+        return []
+    # Skip full CJK narration sentences that won't match media archive filenames
+    if _is_cjk(q) and (any(p in q for p in ("。", "、", "？", "?")) or len(q.replace(" ", "")) > 14):
+        ascii_only = " ".join(re.findall(r"[A-Za-z0-9]{2,}", q))
+        if not ascii_only:
+            return []
+        q = ascii_only
+    raw_words = [w for w in re.split(r"[\s,/]+", q) if len(w) >= 2]
+    kept = [w for w in raw_words if w.lower() not in _VIDEO_QUERY_NOISE_WORDS]
+    if not kept:
+        kept = [w for w in raw_words if w.lower() not in _PHOTO_NOISE_WORDS] or raw_words
+    candidates: list[str] = []
+    if len(kept) >= 3:
+        candidates.append(" ".join(kept[:3]))
+    if len(kept) >= 2:
+        q2_front = " ".join(kept[:2])
+        q2_tail = " ".join(kept[-2:])
+        if q2_front not in candidates:
+            candidates.append(q2_front)
+        if q2_tail not in candidates:
+            candidates.append(q2_tail)
+    elif kept:
+        candidates.append(kept[0])
+    return candidates[:3]
+
+
+def search_wikimedia_videos(
+    query: str,
+    limit: int = 4,
+    min_width: int = 640,
+    max_bytes: int = 220_000_000,
+) -> list[dict[str, Any]]:
+    url = "https://commons.wikimedia.org/w/api.php"
+    attempt_queries = _compact_open_video_queries(query)
+    if not attempt_queries:
+        return []
+
+    results: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for q_try in attempt_queries:
+        params = {
+            "action": "query",
+            "format": "json",
+            "generator": "search",
+            "gsrnamespace": "6",
+            "gsrsearch": f"{q_try} filetype:video",
+            "gsrlimit": str(max(8, limit * 3)),
+            "prop": "imageinfo",
+            "iiprop": "url|size|mime|extmetadata",
+        }
+        try:
+            resp = httpx.get(url, params=params, headers={"User-Agent": WIKIMEDIA_USER_AGENT}, timeout=12.0, follow_redirects=True)
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as exc:
+            console.print(f"[yellow]Wikimedia Video warning ({q_try}): {exc}[/yellow]")
+            continue
+
+        pages = (data.get("query") or {}).get("pages") or {}
+        for _, page in pages.items():
+            infos = page.get("imageinfo") or []
+            if not infos:
+                continue
+            info = infos[0]
+            vid_url = str(info.get("url") or "").strip()
+            if not vid_url or vid_url in seen_urls:
+                continue
+            ext = Path(urlparse(vid_url).path).suffix.lower()
+            mime = str(info.get("mime") or "").lower()
+            if ext not in _ALLOWED_OPEN_VIDEO_EXTS and not mime.startswith("video/"):
+                continue
+            w = int(info.get("width") or 0)
+            h = int(info.get("height") or 0)
+            fsize = int(info.get("size") or 0)
+            if w and w < min_width and h < min_width:
+                continue
+            if fsize and fsize > max_bytes:
+                continue
+            meta = info.get("extmetadata") or {}
+            lic = _strip_html((meta.get("LicenseShortName") or {}).get("value") or "")
+            artist = _strip_html((meta.get("Artist") or {}).get("value") or "")
+            desc = _strip_html((meta.get("ImageDescription") or {}).get("value") or "")
+            title = str(page.get("title") or "").replace("File:", "").strip()
+            blob_low = f"{title} {desc} {lic}".casefold()
+            if any(wm in blob_low for wm in WATERMARK_TEXT_MARKERS):
+                continue
+            rel = compute_query_relevance(query, f"{title} {desc[:160]}", channel=artist)
+            hd_bonus = 8.0 if w >= 1280 or h >= 1280 else 0.0
+            score = round(min(98.0, max(55.0, rel["relevance_score"] + hd_bonus)), 1)
+            seen_urls.add(vid_url)
+            results.append(
+                {
+                    "provider": "wikimedia_video",
+                    "asset_type": "video",
+                    "source_id": extract_canonical_source_id(vid_url),
+                    "url": vid_url,
+                    "page_url": info.get("descriptionurl") or vid_url,
+                    "title": title,
+                    "channel": artist[:80] or "Wikimedia Commons",
+                    "description_snippet": desc[:280],
+                    "duration_sec": 30.0,
+                    "width": w,
+                    "height": h,
+                    "aspect": "vertical" if h > w else "horizontal",
+                    "license": lic or "CC BY-SA (Wikimedia Commons)",
+                    "credit_line": f"Video: {title} by {artist[:80] or 'Wikimedia contributor'} (Wikimedia Commons, {lic or 'CC'})",
+                    "matched_query": q_try,
+                    "relevance_score": score,
+                    "matched_tokens": rel["matched_tokens"],
+                }
+            )
+            if len(results) >= limit:
+                return results
+        if len(results) >= max(2, limit):
+            break
+    return results
+
+
+def search_internet_archive_videos(
+    query: str,
+    limit: int = 2,
+    max_duration: int = 480,
+    max_bytes: int = 220_000_000,
+    cc_only: bool = False,
+) -> list[dict[str, Any]]:
+    attempt_queries = _compact_open_video_queries(query)
+    if not attempt_queries:
+        return []
+    lic_clause = (
+        " AND (licenseurl:*creativecommons* OR licenseurl:*publicdomain* OR collection:prelinger OR collection:fedflix)"
+        if cc_only
+        else ""
+    )
+    results: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for q_try in attempt_queries[:2]:
+        ia_q = f"({q_try}) AND mediatype:movies AND NOT collection:tvarchive AND NOT identifier:youtube-*{lic_clause}"
+        try:
+            resp = httpx.get(
+                "https://archive.org/advancedsearch.php",
+                params=[
+                    ("q", ia_q),
+                    ("fl[]", "identifier"),
+                    ("fl[]", "title"),
+                    ("fl[]", "description"),
+                    ("fl[]", "creator"),
+                    ("fl[]", "licenseurl"),
+                    ("rows", str(max(4, limit * 2))),
+                    ("output", "json"),
+                ],
+                headers={"User-Agent": WIKIMEDIA_USER_AGENT},
+                timeout=12.0,
+                follow_redirects=True,
+            )
+            resp.raise_for_status()
+            docs = ((resp.json().get("response") or {}).get("docs") or [])
+        except Exception as exc:
+            console.print(f"[yellow]Internet Archive warning ({q_try}): {exc}[/yellow]")
+            continue
+
+        for doc in docs:
+            ident = str(doc.get("identifier") or "").strip()
+            if not ident or ident.lower().startswith("youtube-"):
+                continue
+            title = str(doc.get("title") or ident).strip()
+            raw_desc = doc.get("description") or ""
+            desc = " ".join(raw_desc) if isinstance(raw_desc, list) else str(raw_desc)
+            creator_raw = doc.get("creator") or "Internet Archive"
+            creator = ", ".join(creator_raw) if isinstance(creator_raw, list) else str(creator_raw)
+            lic_url = str(doc.get("licenseurl") or "").strip()
+            blob_low = f"{title} {desc[:200]} {creator}".casefold()
+            if any(wm in blob_low for wm in WATERMARK_TEXT_MARKERS):
+                continue
+            try:
+                f_resp = httpx.get(
+                    f"https://archive.org/metadata/{quote(ident)}/files",
+                    headers={"User-Agent": WIKIMEDIA_USER_AGENT},
+                    timeout=8.0,
+                    follow_redirects=True,
+                )
+                f_resp.raise_for_status()
+                files = f_resp.json().get("result") or []
+            except Exception:
+                continue
+
+            best_mp4: dict[str, Any] | None = None
+            for f in files:
+                fname = str(f.get("name") or "").strip()
+                if not fname.lower().endswith(".mp4") or fname.lower().endswith(".ia.mp4"):
+                    pass
+                if not fname.lower().endswith(".mp4"):
+                    continue
+                try:
+                    fsize = int(f.get("size") or 0)
+                except ValueError:
+                    fsize = 0
+                if fsize and (fsize > max_bytes or fsize < 50_000):
+                    continue
+                dur = 0.0
+                raw_len = str(f.get("length") or "").strip()
+                if raw_len:
+                    try:
+                        if ":" in raw_len:
+                            parts = [float(p) for p in raw_len.split(":")]
+                            for p in parts:
+                                dur = dur * 60.0 + p
+                        else:
+                            dur = float(raw_len)
+                    except ValueError:
+                        dur = 0.0
+                if dur and (dur < 3.0 or dur > max_duration):
+                    continue
+                best_mp4 = {"name": fname, "dur": dur or 45.0, "w": int(f.get("width") or 0), "h": int(f.get("height") or 0)}
+                if not fname.lower().endswith(".ia.mp4"):
+                    break
+            if not best_mp4:
+                continue
+            dl_url = f"https://archive.org/download/{quote(ident)}/{quote(best_mp4['name'])}"
+            if dl_url in seen_urls:
+                continue
+            seen_urls.add(dl_url)
+            rel = compute_query_relevance(query, f"{title} {desc[:160]}", channel=creator)
+            lic_label = "Creative Commons / Public Domain (Internet Archive)" if not lic_url else f"Open License ({lic_url})"
+            results.append(
+                {
+                    "provider": "internet_archive_video",
+                    "asset_type": "video",
+                    "source_id": extract_canonical_source_id(dl_url),
+                    "url": dl_url,
+                    "page_url": f"https://archive.org/details/{quote(ident)}",
+                    "title": title,
+                    "channel": creator[:80] or "Internet Archive",
+                    "description_snippet": _strip_html(desc)[:280],
+                    "duration_sec": round(float(best_mp4["dur"]), 1),
+                    "width": best_mp4["w"],
+                    "height": best_mp4["h"],
+                    "aspect": "vertical" if best_mp4["h"] > best_mp4["w"] > 0 else "horizontal",
+                    "license": lic_label,
+                    "credit_line": f"Archival Video: {title} ({creator[:60]}, Internet Archive)",
+                    "matched_query": q_try,
+                    "relevance_score": round(min(92.0, max(50.0, rel["relevance_score"])), 1),
+                    "matched_tokens": rel["matched_tokens"],
+                }
+            )
+            if len(results) >= limit:
+                return results
+        if results:
+            break
+    return results
+
+
+def search_nasa_videos(query: str, limit: int = 2) -> list[dict[str, Any]]:
+    attempt_queries = _compact_open_video_queries(query)
+    if not attempt_queries:
+        return []
+    results: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for q_try in attempt_queries[:1]:
+        try:
+            resp = httpx.get(
+                "https://images-api.nasa.gov/search",
+                params={"q": q_try, "media_type": "video", "page_size": str(max(3, limit * 2))},
+                headers={"User-Agent": WIKIMEDIA_USER_AGENT},
+                timeout=10.0,
+                follow_redirects=True,
+            )
+            resp.raise_for_status()
+            items = ((resp.json().get("collection") or {}).get("items") or [])
+        except Exception:
+            continue
+
+        for it in items:
+            d0 = (it.get("data") or [{}])[0]
+            href = str(it.get("href") or "").strip()
+            if not href:
+                continue
+            try:
+                c_resp = httpx.get(href, headers={"User-Agent": WIKIMEDIA_USER_AGENT}, timeout=8.0, follow_redirects=True)
+                c_resp.raise_for_status()
+                urls = [str(u) for u in (c_resp.json() or []) if str(u).lower().endswith(".mp4")]
+            except Exception:
+                continue
+            if not urls:
+                continue
+            chosen = (
+                next((u for u in urls if "~large.mp4" in u.lower()), None)
+                or next((u for u in urls if "~medium.mp4" in u.lower()), None)
+                or next((u for u in urls if "~orig.mp4" in u.lower()), None)
+                or urls[0]
+            )
+            if chosen in seen_urls:
+                continue
+            seen_urls.add(chosen)
+            title = str(d0.get("title") or d0.get("nasa_id") or q_try).strip()
+            desc = str(d0.get("description") or "")[:240]
+            rel = compute_query_relevance(query, f"{title} {desc}", channel="NASA")
+            results.append(
+                {
+                    "provider": "nasa_video",
+                    "asset_type": "video",
+                    "source_id": extract_canonical_source_id(chosen),
+                    "url": chosen,
+                    "page_url": f"https://images.nasa.gov/details/{d0.get('nasa_id') or ''}",
+                    "title": title,
+                    "channel": str(d0.get("center") or "NASA"),
+                    "description_snippet": _strip_html(desc)[:260],
+                    "duration_sec": 35.0,
+                    "width": 1920,
+                    "height": 1080,
+                    "aspect": "horizontal",
+                    "license": "Public Domain (NASA)",
+                    "credit_line": f"Video: {title} (NASA Public Domain)",
+                    "matched_query": q_try,
+                    "relevance_score": round(min(94.0, max(54.0, rel["relevance_score"] + 6.0)), 1),
+                    "matched_tokens": rel["matched_tokens"],
+                }
+            )
+            if len(results) >= limit:
+                return results
+    return results
 
 
 def search_wikimedia_photos(query: str, limit: int = 5, min_width: int = 960) -> list[dict[str, Any]]:
@@ -1117,54 +1467,82 @@ def _probe_video_candidates_for_query(
     has_pexels: bool,
     has_pixabay: bool,
     yt_probe_cache: dict[str, list[dict[str, Any]]],
+    no_youtube: bool = False,
+    open_video_cache: dict[str, list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
     is_portrait = orient == "portrait"
-    q_key = f"{vq}::cc={cc_only}::orient={orient}"
+    yt_disabled = bool(no_youtube) or is_youtube_bot_blocked()
+    q_key = f"{vq}::cc={cc_only}::orient={orient}::noyt={yt_disabled}"
     if q_key not in yt_probe_cache:
-        yt_q = f"{vq} creative commons" if cc_only else vq
-        hits = (
-            fast_youtube_shorts_probe(yt_q, limit=12)
-            if is_portrait
-            else fast_youtube_flat_probe(yt_q, limit=10, min_dur=10, max_dur=max_duration)
-        )
         filtered_hits: list[dict[str, Any]] = []
-        for item in hits:
-            vid_sid = f"yt:{item['id']}"
-            if vid_sid in used_ids or vid_sid in sib_used:
-                continue
-            t_low = (item.get("title") or "").casefold()
-            if is_forbidden_off_brand(item.get("title") or "", dna):
-                continue
-            if any(wm in t_low for wm in WATERMARK_TEXT_MARKERS):
-                continue
-            rel = compute_query_relevance(vq, item.get("title") or "", channel=item.get("channel") or "")
-            is_short = bool(item.get("is_short_url")) or "/shorts/" in str(item.get("url") or "").lower()
-            filtered_hits.append(
-                {
-                    "provider": "youtube",
-                    "asset_type": "video",
-                    "source_id": vid_sid,
-                    "url": item["url"],
-                    "is_short_url": is_short,
-                    "aspect": "vertical" if is_short else "unknown",
-                    "title": item.get("title") or "",
-                    "channel": item.get("channel") or "",
-                    "duration_sec": item.get("duration_sec") or 0,
-                    "view_count": item.get("view_count") or 0,
-                    "matched_query": vq,
-                    "relevance_score": rel["relevance_score"],
-                    "matched_tokens": rel["matched_tokens"],
-                }
+        if not yt_disabled:
+            yt_q = f"{vq} creative commons" if cc_only else vq
+            hits = (
+                fast_youtube_shorts_probe(yt_q, limit=12)
+                if is_portrait
+                else fast_youtube_flat_probe(yt_q, limit=10, min_dur=10, max_dur=max_duration)
             )
+            for item in hits:
+                vid_sid = f"yt:{item['id']}"
+                if vid_sid in used_ids or vid_sid in sib_used:
+                    continue
+                t_low = (item.get("title") or "").casefold()
+                if is_forbidden_off_brand(item.get("title") or "", dna):
+                    continue
+                if any(wm in t_low for wm in WATERMARK_TEXT_MARKERS):
+                    continue
+                rel = compute_query_relevance(vq, item.get("title") or "", channel=item.get("channel") or "")
+                is_short = bool(item.get("is_short_url")) or "/shorts/" in str(item.get("url") or "").lower()
+                filtered_hits.append(
+                    {
+                        "provider": "youtube",
+                        "asset_type": "video",
+                        "source_id": vid_sid,
+                        "url": item["url"],
+                        "is_short_url": is_short,
+                        "aspect": "vertical" if is_short else "unknown",
+                        "title": item.get("title") or "",
+                        "channel": item.get("channel") or "",
+                        "duration_sec": item.get("duration_sec") or 0,
+                        "view_count": item.get("view_count") or 0,
+                        "matched_query": vq,
+                        "relevance_score": rel["relevance_score"],
+                        "matched_tokens": rel["matched_tokens"],
+                    }
+                )
         if has_pexels:
             px_v, _ = search_pexels_assets(vq, limit=per_shot, orientation=orient)
             filtered_hits.extend(px_v)
         if has_pixabay:
             pb_v, _ = search_pixabay_assets(vq, limit=per_shot, orientation=orient)
             filtered_hits.extend(pb_v)
+
+        # Combine 0-key Direct-HTTP open video providers (Wikimedia Commons Video + Internet Archive + NASA)
+        ov_cache = open_video_cache if open_video_cache is not None else {}
+        compact_keys = _compact_open_video_queries(vq)
+        cache_sig = f"open::{'|'.join(compact_keys)}::cc={cc_only}"
+        if compact_keys:
+            if cache_sig not in ov_cache:
+                open_hits: list[dict[str, Any]] = []
+                open_hits.extend(search_wikimedia_videos(vq, limit=max(2, per_shot)))
+                vq_low = vq.casefold()
+                if any(k in vq_low for k in _NASA_TRIGGER_KW):
+                    open_hits.extend(search_nasa_videos(vq, limit=2))
+                is_archival_q = any(k in vq_low for k in ("historic", "archive", "steam", "vintage", "1950", "1960", "1970", "1980"))
+                if is_archival_q or len(open_hits) < 2:
+                    open_hits.extend(
+                        search_internet_archive_videos(vq, limit=2, max_duration=max(300, max_duration), cc_only=cc_only)
+                    )
+                ov_cache[cache_sig] = open_hits
+            for oh in ov_cache[cache_sig]:
+                if oh["source_id"] in used_ids or oh["source_id"] in sib_used:
+                    continue
+                filtered_hits.append(oh)
+
         filtered_hits.sort(
             key=lambda x: (
                 (1 if x.get("aspect") == "vertical" else 0) if is_portrait else 0,
+                1 if x.get("provider") != "youtube" else 0,
                 float(x.get("relevance_score") or 0.0),
                 math.log10(max(1, int(x.get("view_count") or 1)) + 10),
             ),
@@ -1185,11 +1563,14 @@ def hunt_assets_for_shots(
     include_photos: bool = False,
     orientation: str = "auto",
     portrait_fallback: bool = True,
+    no_youtube: bool = False,
     out_path: Path | None = None,
 ) -> dict[str, Any]:
     _load_dotenv_if_present()
     if channel_id:
         os.environ["SVP_CHANNEL"] = channel_id.strip()
+    if no_youtube:
+        os.environ["SVP_NO_YOUTUBE"] = "1"
 
     raw_data = json.loads(shot_sheet_or_plan.read_text(encoding="utf-8"))
     if "beats" in raw_data:
@@ -1226,6 +1607,7 @@ def hunt_assets_for_shots(
 
     shot_results: list[dict[str, Any]] = []
     yt_probe_cache: dict[str, list[dict[str, Any]]] = {}
+    open_video_cache: dict[str, list[dict[str, Any]]] = {}
     photo_cache: dict[str, list[dict[str, Any]]] = {}
 
     for b in beats:
@@ -1252,6 +1634,8 @@ def hunt_assets_for_shots(
                     has_pexels=has_pexels,
                     has_pixabay=has_pixabay,
                     yt_probe_cache=yt_probe_cache,
+                    no_youtube=no_youtube,
+                    open_video_cache=open_video_cache,
                 )
                 for vc in cached:
                     if vc["source_id"] in used_ids or vc["source_id"] in sib_used:
@@ -1275,6 +1659,8 @@ def hunt_assets_for_shots(
                         has_pexels=has_pexels,
                         has_pixabay=has_pixabay,
                         yt_probe_cache=yt_probe_cache,
+                        no_youtube=no_youtube,
+                        open_video_cache=open_video_cache,
                     )
                     for vc in fb_cached:
                         if vc["source_id"] in used_ids or vc["source_id"] in sib_used:
@@ -1297,22 +1683,25 @@ def hunt_assets_for_shots(
 
             if cc_only and video_cands:
                 # Enrich top YouTube hits to filter strictly on Creative Commons license when --cc-only
-                yt_urls = [v["url"] for v in video_cands if v.get("provider") == "youtube"][: max(3, per_shot * 2)]
-                if yt_urls:
-                    enriched = {e["url"]: e for e in enrich_video_metadata(yt_urls)}
-                    strict_videos: list[dict[str, Any]] = []
-                    for v in video_cands:
-                        if v.get("provider") != "youtube":
-                            strict_videos.append(v)
-                            continue
-                        em = enriched.get(v["url"])
-                        if not em:
-                            continue
-                        lic = (em.get("license") or "").lower()
-                        if "creative commons" in lic or "cc" in lic:
-                            v["license"] = em.get("license")
-                            strict_videos.append(v)
-                    video_cands = strict_videos
+                yt_urls = (
+                    []
+                    if (no_youtube or is_youtube_bot_blocked())
+                    else [v["url"] for v in video_cands if v.get("provider") == "youtube"][: max(3, per_shot * 2)]
+                )
+                enriched = {e["url"]: e for e in enrich_video_metadata(yt_urls)} if yt_urls else {}
+                strict_videos: list[dict[str, Any]] = []
+                for v in video_cands:
+                    if v.get("provider") != "youtube":
+                        strict_videos.append(v)
+                        continue
+                    em = enriched.get(v["url"])
+                    if not em:
+                        continue
+                    lic = (em.get("license") or "").lower()
+                    if "creative commons" in lic or "cc" in lic:
+                        v["license"] = em.get("license")
+                        strict_videos.append(v)
+                video_cands = strict_videos
 
         # Hunt static photos ONLY for deep archival_photo, explicit --include-photos, or video fallback
         should_hunt_photos = (
@@ -1377,8 +1766,11 @@ def hunt_assets_for_shots(
         "cc_only": cc_only,
         "providers_active": {
             "wikimedia_commons": True,
+            "wikimedia_video": True,
+            "internet_archive_video": True,
+            "nasa_video": True,
             "openverse": True,
-            "youtube_ytdlp": True,
+            "youtube_ytdlp": not (bool(no_youtube) or is_youtube_bot_blocked()),
             "pexels_api": has_pexels,
             "pixabay_api": has_pixabay,
         },
@@ -1390,6 +1782,73 @@ def hunt_assets_for_shots(
         out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         console.print(f"[bold green]Hunted assets for {len(shot_results)} shots -> {out_path.resolve()}[/bold green]")
     return report
+
+
+def build_scene_candidates_from_shot_report(
+    shot_report: dict[str, Any],
+    plan_path: Path,
+    existing_scene_broll: dict[str, Any] | None = None,
+    out_path: Path | None = None,
+) -> dict[str, Any]:
+    plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+    scenes = plan.get("scenes") or []
+    by_url: dict[str, dict[str, Any]] = {}
+    scene_urls: dict[str, list[str]] = {str(s.get("scene_id") or f"scene_{i:02d}"): [] for i, s in enumerate(scenes, 1)}
+
+    if existing_scene_broll:
+        for c in existing_scene_broll.get("candidates") or []:
+            u = str(c.get("url") or "").strip()
+            if u:
+                by_url[u] = dict(c)
+                for sid in c.get("for_scenes") or []:
+                    if sid in scene_urls and u not in scene_urls[sid]:
+                        scene_urls[sid].append(u)
+
+    for sh in shot_report.get("shots") or []:
+        sid = str(sh.get("scene_id") or "")
+        for vc in sh.get("video_candidates") or []:
+            u = str(vc.get("url") or "").strip()
+            if not u:
+                continue
+            if u not in by_url:
+                by_url[u] = {
+                    **vc,
+                    "for_scenes": [sid] if sid else [],
+                    "views_per_day": float(vc.get("views_per_day") or 1.0),
+                }
+            elif sid and sid not in by_url[u].setdefault("for_scenes", []):
+                by_url[u]["for_scenes"].append(sid)
+            if sid in scene_urls and u not in scene_urls[sid]:
+                scene_urls[sid].append(u)
+
+    scene_records: list[dict[str, Any]] = []
+    for idx, sc in enumerate(scenes, 1):
+        sid = str(sc.get("scene_id") or f"scene_{idx:02d}")
+        u_list = scene_urls.get(sid) or []
+        c_list = sorted([by_url[u] for u in u_list if u in by_url], key=lambda x: float(x.get("relevance_score") or 0.0), reverse=True)
+        scene_records.append(
+            {
+                "scene_id": sid,
+                "visual_intent": str(sc.get("visual_intent") or ""),
+                "derived_queries": list(sc.get("broll_queries") or sc.get("search_queries") or []),
+                "candidate_urls": [c["url"] for c in c_list],
+                "candidates": c_list,
+            }
+        )
+
+    all_cands = sorted(by_url.values(), key=lambda x: float(x.get("relevance_score") or 0.0), reverse=True)
+    merged = {
+        "hunted_at": dt.datetime.now().isoformat(),
+        "plan_path": str(plan_path.resolve()),
+        "scenes_count": len(scenes),
+        "excluded_used_sources_count": int((existing_scene_broll or {}).get("excluded_used_sources_count") or 0),
+        "scenes": scene_records,
+        "candidates": all_cands,
+    }
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+    return merged
 
 
 def ingest_photo_asset(
@@ -1500,6 +1959,11 @@ def main() -> None:
     grp.add_argument("--plan", help="Path to script_draft.json or script_plan.json (auto-decomposes)")
     p_hunt.add_argument("--per-shot", type=int, default=3, help="Max candidates per provider/type per beat (default: 3)")
     p_hunt.add_argument("--cc-only", action="store_true", help="Restrict YouTube video candidates to Creative Commons licenses")
+    p_hunt.add_argument(
+        "--no-youtube",
+        action="store_true",
+        help="Skip YouTube yt-dlp probes and hunt exclusively via Direct-HTTP open/stock APIs (Wikimedia, Internet Archive, NASA, Pexels, Pixabay)",
+    )
     p_hunt.add_argument("--include-photos", action="store_true", help="Also hunt static photos even when video candidates exist")
     p_hunt.add_argument("--max-duration", type=int, default=240, help="Max YouTube candidate duration in seconds")
     p_hunt.add_argument("--limit-beats", type=int, default=0, help="Optional limit on number of beats to hunt (0 = all)")
@@ -1546,6 +2010,7 @@ def main() -> None:
             include_photos=bool(args.include_photos),
             orientation=args.orientation,
             portrait_fallback=not bool(args.no_portrait_fallback),
+            no_youtube=bool(args.no_youtube),
             out_path=Path(args.out),
         )
     elif args.cmd == "ingest-photo":

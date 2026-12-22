@@ -31,9 +31,11 @@ from rich.console import Console
 
 from hw_accel import (
     describe_accel,
-    get_active_encoder,
+    encode_profile_for_archetype,
+    encoder_cache_tag,
     get_parallel_workers,
     run_ffmpeg_encoded,
+    set_encode_profile,
     use_nvenc,
     video_encode_args,
 )
@@ -139,7 +141,14 @@ def _is_cjk_language(voice: str = "", text: str = "", target_market: str = "") -
     return bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", text or ""))
 
 
-from ja_editorial import load_ja_pronunciation_config, prepare_ja_tts_text
+from ja_editorial import (
+    load_ja_pronunciation_config,
+    normalize_reading_notes,
+    prepare_ja_tts_text,
+    restore_ja_word_events_to_display,
+    split_ja_for_pauses,
+    split_ja_turns_for_pauses,
+)
 from pl_editorial import prepare_pl_tts_text
 
 
@@ -151,6 +160,8 @@ async def synthesize_voice_and_cues(
     max_words_per_cue: int = 6,
     aspect_mode: str = "short_9x16",
     voice_firmness: bool = False,
+    ja_extra_readings: dict[str, str] | None = None,
+    pitch: str = "+0Hz",
 ) -> list[dict[str, Any]]:
     voice_low = (voice or "").strip().lower()
     is_ja_voice = voice_low.startswith("ja-")
@@ -159,7 +170,7 @@ async def synthesize_voice_and_cues(
     active_ja_map: list[tuple[str, str]] = []
     active_pl_map: list[tuple[str, str]] = []
     if is_ja_voice and text:
-        tts_input_text, active_ja_map, _ = prepare_ja_tts_text(text)
+        tts_input_text, active_ja_map, _ = prepare_ja_tts_text(text, extra_entries=ja_extra_readings)
         try:
             (audio_out.parent / "narration_directed.txt").write_text(tts_input_text + "\n", encoding="utf-8")
         except Exception:
@@ -171,7 +182,7 @@ async def synthesize_voice_and_cues(
         except Exception:
             pass
 
-    comm = edge_tts.Communicate(text=tts_input_text, voice=voice, rate=rate, boundary="WordBoundary")
+    comm = edge_tts.Communicate(text=tts_input_text, voice=voice, rate=rate, pitch=pitch, boundary="WordBoundary")
     word_events: list[dict[str, Any]] = []
     audio_bytes = bytearray()
 
@@ -205,39 +216,8 @@ async def synthesize_voice_and_cues(
                 end_s = (chunk["offset"] + chunk["duration"]) / 10_000_000.0
                 word_events.append({"start": start_s, "end": end_s, "text": chunk["text"].strip()})
 
-    if active_ja_map and word_events:
-        restored_events: list[dict[str, Any]] = []
-        i_ev = 0
-        n_ev = len(word_events)
-        while i_ev < n_ev:
-            matched_map = False
-            for disp, reading in active_ja_map:
-                acc_txt = ""
-                for j_ev in range(i_ev, min(n_ev, i_ev + 6)):
-                    acc_txt += re.sub(r"\s+", "", word_events[j_ev]["text"])
-                    if acc_txt == reading:
-                        restored_events.append(
-                            {
-                                "start": word_events[i_ev]["start"],
-                                "end": word_events[j_ev]["end"],
-                                "text": disp,
-                            }
-                        )
-                        i_ev = j_ev + 1
-                        matched_map = True
-                        break
-                    if not reading.startswith(acc_txt):
-                        break
-                if matched_map:
-                    break
-            if not matched_map:
-                ev_copy = dict(word_events[i_ev])
-                for disp, reading in active_ja_map:
-                    if reading in ev_copy["text"]:
-                        ev_copy["text"] = ev_copy["text"].replace(reading, disp)
-                restored_events.append(ev_copy)
-                i_ev += 1
-        word_events = restored_events
+    if is_ja_voice and text and word_events:
+        word_events = restore_ja_word_events_to_display(text, active_ja_map, word_events)
 
     if active_pl_map and word_events:
         # Restore Polish display formatting (e.g. `10000` -> `10 000`, `złotych` -> `zł`) in SRT tokens
@@ -268,7 +248,7 @@ async def synthesize_voice_and_cues(
         word_events = restored_pl
 
     is_cjk = _is_cjk_language(voice=voice, text=text)
-    if is_cjk and word_events:
+    if is_cjk and not is_ja_voice and word_events:
         raw_no_ws = re.sub(r"\s+", "", text or "")
         cursor = 0
         # Kinsoku-aware punctuation: opening brackets attach FORWARD to the next word,
@@ -558,7 +538,47 @@ def parse_srt_and_split_short_cues(
                 cjk_cues[i + 1]["text"] = cjk_cues[i + 1]["text"][1:]
             if cjk_cues[i]["end"] > cjk_cues[i + 1]["start"]:
                 cjk_cues[i]["end"] = max(cjk_cues[i]["start"] + 0.16, cjk_cues[i + 1]["start"] - 0.02)
-        return [c for c in cjk_cues if c["text"].strip()]
+        cleaned_cjk = [c for c in cjk_cues if c["text"].strip()]
+        # Merge tiny CJK orphan cues (e.g. "ということ。", "ね。", "。") into adjacent cue within gap <= 0.8s
+        merge_max_ch = max_cjk_ch + 8
+        merged_cjk: list[dict[str, Any]] = []
+        idx_m = 0
+        while idx_m < len(cleaned_cjk):
+            cur = dict(cleaned_cjk[idx_m])
+            txt = cur["text"].strip()
+            is_punct_only = bool(re.fullmatch(r"[。、！？…・\s「『』」（）()【】]+", txt))
+            if is_punct_only and merged_cjk:
+                merged_cjk[-1]["text"] += txt
+                merged_cjk[-1]["end"] = max(merged_cjk[-1]["end"], cur["end"])
+                idx_m += 1
+                continue
+            if len(txt) <= 5:
+                prev_ok = (
+                    merged_cjk
+                    and (cur["start"] - merged_cjk[-1]["end"]) <= 0.8
+                    and len(merged_cjk[-1]["text"]) + len(txt) <= merge_max_ch
+                )
+                next_ok = (
+                    idx_m + 1 < len(cleaned_cjk)
+                    and (cleaned_cjk[idx_m + 1]["start"] - cur["end"]) <= 0.8
+                    and len(txt) + len(cleaned_cjk[idx_m + 1]["text"].strip()) <= merge_max_ch
+                )
+                if prev_ok and (not next_ok or not merged_cjk[-1]["text"].endswith(("。", "！", "？"))):
+                    merged_cjk[-1]["text"] += txt
+                    merged_cjk[-1]["end"] = max(merged_cjk[-1]["end"], cur["end"])
+                    idx_m += 1
+                    continue
+                if next_ok:
+                    cleaned_cjk[idx_m + 1] = {
+                        "start": cur["start"],
+                        "end": cleaned_cjk[idx_m + 1]["end"],
+                        "text": txt + cleaned_cjk[idx_m + 1]["text"].strip(),
+                    }
+                    idx_m += 1
+                    continue
+            merged_cjk.append(cur)
+            idx_m += 1
+        return merged_cjk
 
     # Join consecutive raw vndub blocks belonging to the SAME unclosed sentence (gap <= 0.45s)
     # while keeping exact piecewise-linear time segments so 84-char wraps NEVER split compounds
@@ -718,10 +738,29 @@ def _encode_voiceover_mp3_from_wav(
     audio_out: Path,
     *,
     voice_firmness: bool = False,
+    voice_eq_preset: str = "",
 ) -> None:
     tmp_mp3 = atomic_tmp_media_path(audio_out, "vo")
     try:
-        if voice_firmness:
+        eq_preset = (voice_eq_preset or "").strip().lower()
+        if eq_preset == "warm_roudoku":
+            # Warm Japanese storytelling EQ: +2.4dB 185Hz chest warmth, -1.8dB 3.4kHz synthetic glare dip
+            roudoku_af = (
+                "highpass=f=70,"
+                "equalizer=f=185:t=q:w=1.1:g=2.4,"
+                "equalizer=f=3400:t=q:w=1.4:g=-1.8,"
+                "acompressor=threshold=-20dB:ratio=2.0:attack=18:release=180"
+            )
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", str(raw_vo_wav.resolve()),
+                    "-af", roudoku_af, "-ar", "48000", "-c:a", "libmp3lame", "-b:a", "256k",
+                    str(tmp_mp3.resolve()),
+                ],
+                capture_output=True,
+                check=True,
+            )
+        elif voice_firmness:
             # Pure Passive Linear EQ (ZERO dynamic de-esser modulation, ZERO double-compression, ZERO distortion!):
             # Gentle +1.0dB 240Hz warmth, -2.2dB 3.15kHz glare dip, -3.2dB >6.2kHz silk shelf, 12.5kHz smooth rolloff
             warm_af = (
@@ -941,6 +980,174 @@ def synthesize_vieneu_per_scene_cached(
     return fallback_cues, scene_audio_spans
 
 
+def _trim_pcm_wav_edges(wav_path: Path, threshold: int = 250, keep_sec: float = 0.04) -> float:
+    """
+    Trim leading/trailing near-silence of a 16-bit mono PCM WAV in place so inserted
+    punctuation pauses are exact (Edge pads every utterance). Returns seconds cut from the head.
+    """
+    import array
+    import wave as _wave
+
+    with _wave.open(str(wav_path), "rb") as w_in:
+        params = w_in.getparams()
+        frames = w_in.readframes(w_in.getnframes())
+    if params.sampwidth != 2 or params.nchannels != 1 or not frames:
+        return 0.0
+    samples = array.array("h", frames)
+    n = len(samples)
+    first = next((i for i in range(n) if abs(samples[i]) > threshold), None)
+    if first is None:
+        return 0.0
+    last = next(i for i in range(n - 1, -1, -1) if abs(samples[i]) > threshold)
+    keep = int(keep_sec * params.framerate)
+    start = max(0, first - keep)
+    end = min(n, last + keep + 1)
+    if start == 0 and end == n:
+        return 0.0
+    with _wave.open(str(wav_path), "wb") as w_out:
+        w_out.setnchannels(1)
+        w_out.setsampwidth(2)
+        w_out.setframerate(params.framerate)
+        w_out.writeframes(samples[start:end].tobytes())
+    return start / float(params.framerate)
+
+
+async def _synthesize_ja_paused_scene(
+    clean_text: str,
+    wav_out: Path,
+    srt_out: Path,
+    cache_mgr: BuildCacheManager,
+    *,
+    voice: str,
+    rate: str,
+    engine_tag: str,
+    max_words_per_cue: int,
+    aspect_mode: str,
+    pause_profile: dict[str, Any],
+    ja_extra_readings: dict[str, str] | None,
+    aivis_client: Any = None,
+    aivis_cast: Any = None,
+    dialogue_turns: list[dict[str, Any]] | None = None,
+    edge_voice_cast: dict[str, dict[str, Any]] | None = None,
+    base_engine_tag: str = "",
+) -> None:
+    """Synthesize one Japanese scene sentence-by-sentence (optionally role-cast per turn) and join with pauses (間)."""
+    use_aivis = aivis_client is not None or aivis_cast is not None
+    if dialogue_turns:
+        sanitized_turns: list[dict[str, Any]] = []
+        for t in dialogue_turns:
+            if not isinstance(t, dict):
+                continue
+            t_clean, _, _ = sanitize_narration_and_extract_highlights(str(t.get("text") or ""))
+            if t_clean.strip():
+                sanitized_turns.append(
+                    {
+                        "speaker": str(t.get("speaker") or "narrator").strip() or "narrator",
+                        "style": str(t.get("style") or "").strip(),
+                        "text": t_clean.strip(),
+                    }
+                )
+        turn_segments = split_ja_turns_for_pauses(sanitized_turns, pause_profile)
+    else:
+        turn_segments = [
+            {"text": s, "pause": p, "speaker": "narrator", "style": ""}
+            for s, p in split_ja_for_pauses(clean_text, pause_profile)
+        ]
+
+    seg_items: list[dict[str, Any]] = []
+    prefix = "aivis_seg" if use_aivis else "edge_seg"
+    pause_fp = canonical_json_hash(pause_profile or {})[:10]
+    for g_idx, item in enumerate(turn_segments):
+        seg_text = item["text"]
+        seg_pause = float(item["pause"])
+        spk_role = item.get("speaker") or "narrator"
+        style_ovr = item.get("style") or ""
+
+        seg_aivis = aivis_cast.client_for(spk_role, style_ovr) if aivis_cast is not None else aivis_client
+        seg_voice = voice
+        seg_rate = rate
+        seg_pitch = "+0Hz"
+        cast_edge_spec = aivis_cast.edge_spec_for(spk_role) if aivis_cast is not None else None
+        if cast_edge_spec is not None:
+            seg_aivis = None
+            seg_voice = str(cast_edge_spec.get("voice") or voice)
+            seg_rate = str(cast_edge_spec.get("rate") or "-6%")
+            seg_pitch = str(cast_edge_spec.get("pitch") or "+0Hz")
+        elif not use_aivis and edge_voice_cast and spk_role in edge_voice_cast:
+            ev_spec = edge_voice_cast[spk_role]
+            seg_voice = str(ev_spec.get("voice") or ev_spec.get("speaker") or voice)
+            seg_rate = str(ev_spec.get("rate") or rate)
+            seg_pitch = str(ev_spec.get("pitch") or "+0Hz")
+
+        seg_prefix = "aivis_seg" if seg_aivis is not None else "edge_seg"
+        if cast_edge_spec is not None:
+            seg_tag = (
+                f"edge_hybrid_{seg_pitch}_{base_engine_tag or engine_tag}"
+                f"_japause_{pause_fp}_seg_trim_v1"
+            )
+        elif aivis_cast is not None and seg_aivis is not None:
+            seg_tag = (
+                f"aivis_{canonical_json_hash(seg_aivis.signature())[:12]}_{base_engine_tag or engine_tag}"
+                f"_japause_{pause_fp}_seg_trim_v1"
+            )
+        else:
+            seg_tag = f"{engine_tag}_{seg_pitch}_seg_trim_v1" if seg_pitch != "+0Hz" else f"{engine_tag}_seg_trim_v1"
+
+        seg_hash = compute_edge_scene_tts_hash(
+            text=seg_text, voice=seg_voice, rate=seg_rate, aspect_mode=aspect_mode, engine_tag=seg_tag
+        )
+        seg_wav = cache_mgr.voice_dir / f"{seg_prefix}_{seg_hash[:16]}.wav"
+        seg_srt = cache_mgr.voice_dir / f"{seg_prefix}_{seg_hash[:16]}.srt"
+        if seg_aivis is not None and not (seg_wav.exists() and seg_wav.stat().st_size > 512 and seg_srt.exists()):
+            from aivis_tts import proportional_cues
+
+            # Words enforced by the engine user dictionary keep their Kanji (preserving BERT expressive prosody!);
+            # only non-eligible multi-word/punctuation entries in `tts_reading_notes` fall back to kana replacements.
+            dict_skip = set(getattr(seg_aivis, "dict_surfaces", ()) or ())
+            tts_text, _, _ = prepare_ja_tts_text(seg_text, extra_entries=ja_extra_readings, skip_surfaces=dict_skip)
+            raw_wav = atomic_tmp_media_path(seg_wav, f"aivis_{g_idx}").with_suffix(".wav")
+            try:
+                raw_wav.write_bytes(await asyncio.to_thread(seg_aivis.synthesize_wav, tts_text))
+                import wave as _wave
+
+                normalize_wav_to_48k_pcm(raw_wav, seg_wav)
+                _trim_pcm_wav_edges(seg_wav)
+                with _wave.open(str(seg_wav), "rb") as w_seg:
+                    seg_dur = w_seg.getnframes() / float(w_seg.getframerate())
+                write_srt(proportional_cues(seg_text, seg_dur), seg_srt)
+            finally:
+                raw_wav.unlink(missing_ok=True)
+        elif not (seg_wav.exists() and seg_wav.stat().st_size > 512 and seg_srt.exists()):
+            tmp_mp3 = atomic_tmp_media_path(seg_wav, f"seg_{g_idx}").with_suffix(".mp3")
+            try:
+                cues = await synthesize_voice_and_cues(
+                    seg_text,
+                    tmp_mp3,
+                    voice=seg_voice,
+                    rate=seg_rate,
+                    pitch=seg_pitch,
+                    max_words_per_cue=max_words_per_cue,
+                    aspect_mode=aspect_mode,
+                    voice_firmness=False,
+                    ja_extra_readings=ja_extra_readings,
+                )
+                normalize_wav_to_48k_pcm(tmp_mp3, seg_wav)
+                lead_cut = _trim_pcm_wav_edges(seg_wav)
+                shifted = [
+                    {**c, "start": max(0.0, float(c["start"]) - lead_cut), "end": max(0.02, float(c["end"]) - lead_cut)}
+                    for c in cues
+                ]
+                write_srt(shifted, seg_srt)
+            finally:
+                tmp_mp3.unlink(missing_ok=True)
+        cache_mgr.mark_active(seg_wav)
+        cache_mgr.mark_active(seg_srt)
+        seg_items.append(
+            {"scene_idx": g_idx, "scene_id": f"seg_{g_idx}", "wav_path": seg_wav, "srt_path": seg_srt, "pause_after": seg_pause}
+        )
+    stitch_scene_wavs_and_srts(seg_items, wav_out, srt_out, lead_pad_sec=0.0, tail_pad_sec=0.0)
+
+
 async def synthesize_edge_per_scene_cached(
     scenes_cfg: list[dict[str, Any]],
     audio_out: Path,
@@ -953,21 +1160,46 @@ async def synthesize_edge_per_scene_cached(
     voice_firmness: bool = False,
     aspect_mode: str = "long_16x9",
     default_inter_scene_pause_sec: float = INTER_SCENE_PAUSE_DEFAULT_SEC,
+    pause_profile: dict[str, Any] | None = None,
+    ja_extra_readings: dict[str, str] | None = None,
+    aivis_client: Any = None,
+    aivis_cast: Any = None,
+    edge_voice_cast: dict[str, dict[str, Any]] | None = None,
+    voice_eq_preset: str = "",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
-    Incremental Per-Scene Edge-TTS (`ja`, `pl`, `de`, ...):
-    - Synthesizes each scene independently into cached 48kHz mono PCM WAV + SRT.
+    Incremental Per-Scene Edge-TTS / AivisSpeech (`ja`, `pl`, `de`, ...):
+    - Synthesizes each scene independently into cached 48kHz mono PCM WAV + SRT (supporting role-based `dialogue_turns`).
     - Stitches scenes via `stitch_scene_wavs_and_srts` with 140ms lead pad, natural
       inter-scene breathing pauses (`pause_after_s` / `inter_scene_pause_sec`),
       and sample-accurate `scene_audio_spans` for zero-drift visual lock.
     - Encodes final 48kHz 256kbps MP3 with optional Linear Warm Broadcast EQ (`voice_firmness`).
     """
+    raw_base_engine_tag = engine_tag
     effective_engine_tag = (
         f"{engine_tag}_pl_numeral_v1"
         if (voice or "").strip().lower().startswith("pl-") and "pl_numeral" not in engine_tag
         else engine_tag
     )
-    cache_mgr.stats["voice_mode"] = "edge_per_scene"
+    use_aivis = aivis_client is not None or aivis_cast is not None
+    if aivis_cast is not None:
+        pause_profile = pause_profile or {}
+        effective_engine_tag = (
+            f"aivis_cast_{canonical_json_hash(aivis_cast.signature())[:12]}_{engine_tag}"
+            f"_japause_{canonical_json_hash(pause_profile)[:10]}"
+        )
+    elif aivis_client is not None:
+        # AivisSpeech is always synthesized sentence-by-sentence (cues come from sentence spans)
+        pause_profile = pause_profile or {}
+        effective_engine_tag = (
+            f"aivis_{canonical_json_hash(aivis_client.signature())[:12]}_{engine_tag}"
+            f"_japause_{canonical_json_hash(pause_profile)[:10]}"
+        )
+    elif pause_profile and (voice or "").strip().lower().startswith("ja-"):
+        effective_engine_tag += "_japause_" + canonical_json_hash(pause_profile)[:10]
+        if edge_voice_cast:
+            effective_engine_tag += "_cast_" + canonical_json_hash(edge_voice_cast)[:10]
+    cache_mgr.stats["voice_mode"] = "aivis_cast_per_scene" if aivis_cast is not None else ("aivis_per_scene" if use_aivis else "edge_per_scene")
     scene_items: list[dict[str, Any]] = []
     stitch_sig_items: list[dict[str, Any]] = []
     all_clean_parts: list[str] = []
@@ -978,8 +1210,14 @@ async def synthesize_edge_per_scene_cached(
             continue
         clean_sc, _, _ = sanitize_narration_and_extract_highlights(raw_narr)
         all_clean_parts.append(clean_sc)
+        sc_turns = sc.get("dialogue_turns") if isinstance(sc.get("dialogue_turns"), list) and sc.get("dialogue_turns") else None
+        hash_text = (
+            clean_sc + "\n__turns__:" + json.dumps(sc_turns, ensure_ascii=False, sort_keys=True)
+            if sc_turns and (aivis_cast is not None or edge_voice_cast)
+            else clean_sc
+        )
         sc_hash = compute_edge_scene_tts_hash(
-            text=clean_sc,
+            text=hash_text,
             voice=voice,
             rate=rate,
             aspect_mode=aspect_mode,
@@ -989,8 +1227,31 @@ async def synthesize_edge_per_scene_cached(
         srt_c = cache_mgr.voice_dir / f"edge_scene_{sc_hash[:16]}.srt"
         pause_after = float(sc.get("pause_after_s", default_inter_scene_pause_sec))
 
+        use_ja_pauses = use_aivis or (
+            bool(pause_profile) and (voice or "").strip().lower().startswith("ja-")
+        ) or bool(sc_turns and edge_voice_cast)
         if wav_c.exists() and wav_c.stat().st_size > 1024 and srt_c.exists():
             cache_mgr.stats["voice_hits"] += 1
+        elif use_ja_pauses:
+            cache_mgr.stats["voice_misses"] += 1
+            await _synthesize_ja_paused_scene(
+                clean_sc,
+                wav_c,
+                srt_c,
+                cache_mgr,
+                voice=voice,
+                rate=rate,
+                engine_tag=effective_engine_tag,
+                max_words_per_cue=max_words_per_cue,
+                aspect_mode=aspect_mode,
+                pause_profile=pause_profile or {},
+                ja_extra_readings=ja_extra_readings,
+                aivis_client=aivis_client,
+                aivis_cast=aivis_cast,
+                dialogue_turns=sc_turns,
+                edge_voice_cast=edge_voice_cast,
+                base_engine_tag=raw_base_engine_tag,
+            )
         else:
             cache_mgr.stats["voice_misses"] += 1
             tmp_mp3 = atomic_tmp_media_path(wav_c, f"edge_{s_idx}").with_suffix(".mp3")
@@ -1003,6 +1264,7 @@ async def synthesize_edge_per_scene_cached(
                     max_words_per_cue=max_words_per_cue,
                     aspect_mode=aspect_mode,
                     voice_firmness=False,
+                    **({"ja_extra_readings": ja_extra_readings} if ja_extra_readings else {}),
                 )
                 normalize_wav_to_48k_pcm(tmp_mp3, wav_c)
                 write_srt(scene_cues, srt_c)
@@ -1028,6 +1290,7 @@ async def synthesize_edge_per_scene_cached(
         {
             "scenes": stitch_sig_items,
             "voice_firmness": bool(voice_firmness),
+            **({"voice_eq_preset": voice_eq_preset} if voice_eq_preset else {}),
             "engine": engine_tag,
         }
     )
@@ -1045,7 +1308,9 @@ async def synthesize_edge_per_scene_cached(
         stitched_wav = audio_out.with_name("voiceover_edge_stitched_48k.wav")
         try:
             scene_audio_spans = stitch_scene_wavs_and_srts(scene_items, stitched_wav, target_srt)
-            _encode_voiceover_mp3_from_wav(stitched_wav, audio_out, voice_firmness=voice_firmness)
+            _encode_voiceover_mp3_from_wav(
+                stitched_wav, audio_out, voice_firmness=voice_firmness, voice_eq_preset=voice_eq_preset
+            )
         finally:
             stitched_wav.unlink(missing_ok=True)
         cache_mgr.set("edge_voice_stitch_hash", stitch_hash)
@@ -1143,18 +1408,29 @@ def write_ass(
     target_market: str = "vi",
     subtitle_font: str = "",
     hook_banner_duration_sec: float | None = None,
+    chapter_cards: list[dict[str, Any]] | None = None,
+    senior_roudoku_telop: bool = False,
 ) -> int:
     is_long_16x9 = aspect_mode == "long_16x9"
     play_w, play_h = (1920, 1080) if is_long_16x9 else (1080, 1920)
     mkt = (target_market or "vi").strip().lower().split("-")[0]
     base_font = (subtitle_font or "").strip() or ("Yu Gothic" if mkt == "ja" else "Segoe UI")
     loc_font = (subtitle_font or "").strip() or ("Yu Gothic" if mkt == "ja" else "Consolas")
+    is_senior_ja = bool(is_long_16x9 and mkt == "ja" and (senior_roudoku_telop or "mincho" in base_font.lower()))
+    wrap_style = 2 if (mkt == "ja" and is_long_16x9) else 0
     if is_long_16x9:
-        # Documentary 16:9 hardsub fallback: +25% font size (65px), 7-9 words/line, 75% opacity #0D1117 dark strip
-        sub_style_line = (
-            f"Style: SubStyle,{base_font},65,&H00FAF8F5,&H000000FF,&H4017110D,&H4017110D,"
-            "-1,0,0,0,100,100,0.4,0,3,16,0,2,140,140,48,1"
-        )
+        if is_senior_ja:
+            # Senior-friendly 16:9 Roudoku Telop (55-75+ eyes): 76px Mincho on warm dark band, crisp legibility
+            sub_style_line = (
+                f"Style: SubStyle,{base_font},76,&H00ECF6FA,&H000000FF,&H3214100D,&H3214100D,"
+                "-1,0,0,0,100,100,0.8,0,3,18,0,2,96,96,44,1"
+            )
+        else:
+            # Documentary 16:9 hardsub fallback: +25% font size (65px), 7-9 words/line, 75% opacity #0D1117 dark strip
+            sub_style_line = (
+                f"Style: SubStyle,{base_font},65,&H00FAF8F5,&H000000FF,&H4017110D,&H4017110D,"
+                "-1,0,0,0,100,100,0.4,0,3,16,0,2,140,140,48,1"
+            )
         hook_style_line = (
             f"Style: HookBanner,{base_font},54,&H00FFFFFF,&H000000FF,&H001818D6,&HCC1818D6,"
             "-1,0,0,0,100,100,1,0,3,16,0,8,60,60,170,1"
@@ -1199,13 +1475,14 @@ def write_ass(
 ScriptType: v4.00+
 PlayResX: {play_w}
 PlayResY: {play_h}
-WrapStyle: 0
+WrapStyle: {wrap_style}
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 {sub_style_line}
 Style: CalloutCard,{base_font},{callout_fs},&H0038FFAA,&H000000FF,&H00121810,&HB8121810,-1,0,0,0,100,100,0.8,0,3,14,0,8,70,70,{callout_mv},1
+Style: ChapterCard,{base_font},62,&H0078C8F2,&H000000FF,&H2216120E,&H2216120E,-1,0,0,0,100,100,2.2,0,3,22,0,8,120,120,96,1
 Style: LocBadge,{loc_font},{loc_fs},&H00E6F2EA,&H000000FF,&H000E1612,&HB00E1612,-1,0,0,0,100,100,1.4,0,3,10,0,7,42,42,{loc_mv},1
 {hook_style_line}
 Style: BrandTag,{base_font},{brand_fs},&H45FFFFFF,&H000000FF,&H75000000,&H80000000,-1,0,0,0,100,100,0.6,0,1,2.5,1,9,40,{brand_mr},{brand_mv},1
@@ -1255,6 +1532,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             events.append(
                 f"Dialogue: 2,{format_ass_time(c_st)},{format_ass_time(c_en)},CalloutCard,,0,0,0,,{pop}{escape_ass_text(c_txt.upper())}"
             )
+    for cc in chapter_cards or []:
+        cc_txt = re.sub(r"[*_~`|<>{}]+", "", str(cc.get("title") or "")).strip()
+        cc_st = max(0.0, float(cc.get("start_s", 0.0)))
+        cc_en = min(total_dur, cc_st + float(cc.get("duration_s", 3.6)))
+        if cc_txt and cc_en > cc_st + 0.6:
+            events.append(
+                f"Dialogue: 2,{format_ass_time(cc_st)},{format_ass_time(cc_en)},ChapterCard,,0,0,0,,{{\\fad(320,480)}}{escape_ass_text(cc_txt)}"
+            )
+    from ja_editorial import wrap_ja_telop_two_lines
+
     for c in cues:
         clean_plain = re.sub(r"[*_~`|<>{}]+", "", c["text"]).strip()
         c["text"] = clean_plain
@@ -1266,7 +1553,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     clean_plain,
                 )
             disp_txt = clean_plain.lstrip("。、").rstrip("。、") if (mkt == "ja" and not is_long_16x9) else clean_plain
-            if mkt == "ja" and not is_long_16x9 and "\n" not in disp_txt and len(disp_txt) > 13:
+            if mkt == "ja" and is_long_16x9 and "\n" not in disp_txt:
+                disp_txt = wrap_ja_telop_two_lines(disp_txt, max_line_chars=18 if is_senior_ja else 22)
+            elif mkt == "ja" and not is_long_16x9 and "\n" not in disp_txt and len(disp_txt) > 13:
                 # Auto-wrap Japanese Shorts Telop cleanly at <=12 chars/line so 76px text never clips edges
                 lines_ja: list[str] = []
                 rem = disp_txt
@@ -2165,6 +2454,17 @@ def render_clean_9x16_clips(
                         z_expr = "1.12"
                         x_expr = f"(iw-iw/zoom)*(1-on/{n1})"
                         y_expr = "ih/2-(ih/zoom/2)"
+                    elif effective_cam in ("story_hold_in", "story_hold_out"):
+                        # Story channels: consecutive shots sharing one illustration ping-pong 1.0 <-> kb_zoom_to,
+                        # so the end frame of one shot equals the start frame of the next (no visible jump).
+                        kb_to = min(1.20, max(1.01, float(clip.get("kb_zoom_to") or 1.06)))
+                        kb_d = kb_to - 1.0
+                        if effective_cam == "story_hold_in":
+                            z_expr = f"min({kb_to:.4f},1.0+{kb_d:.4f}*on/{n1})"
+                        else:
+                            z_expr = f"max(1.0,{kb_to:.4f}-{kb_d:.4f}*on/{n1})"
+                        x_expr = "iw/2-(iw/zoom/2)"
+                        y_expr = "ih/2-(ih/zoom/2)"
                     elif effective_cam in ("zoom_in_slow", "zoom_in_editorial"):
                         # Calm TV Tokyo / PIVOT precision zoom (1.000 -> 1.040 over 12-18s on 3840x2160 upscaled plate)
                         z_expr = f"min(1.040,1.0+0.040*on/{n1})"
@@ -2399,7 +2699,7 @@ def render_clean_9x16_clips(
             break
 
     workers = get_parallel_workers()
-    active_enc = get_active_encoder()
+    active_enc = encoder_cache_tag()
     console.print(
         f"   [dim]Hardware Acceleration: encoder={active_enc} | parallel_workers={workers} | shots={len(seg_jobs)} | cache={'ON' if use_cache else 'OFF'}[/dim]"
     )
@@ -3214,12 +3514,21 @@ def render_final_mp4(
     rendered_segments_meta: list[dict[str, Any]] | None = None,
     cache_mgr: BuildCacheManager | None = None,
     target_duration: float | None = None,
+    subscribe_badge_png: Path | None = None,
+    subscribe_badge_cfg: dict[str, Any] | None = None,
+    canvas_size: tuple[int, int] = (1920, 1080),
 ) -> Path:
     use_cache = cache_mgr is not None and cache_mgr.enabled
     audio_fp = file_stat_fingerprint(voiceover_mp3)
+    has_badge = subscribe_badge_png is not None and subscribe_badge_png.exists() and isinstance(subscribe_badge_cfg, dict)
+    badge_fp = ""
+    if has_badge:
+        from subscribe_badge import badge_cache_fingerprint, build_overlay_expr
 
-    if not has_ass_events:
-        # VEXR clean / softsub mode: zero ASS overlays -> stream-copy CRF 16 clean_visual with zero generation loss!
+        badge_fp = badge_cache_fingerprint(subscribe_badge_cfg, canvas_size[0], canvas_size[1])
+
+    if not has_ass_events and not has_badge:
+        # VEXR clean / softsub mode: zero ASS overlays & no badge -> stream-copy CRF 16 clean_visual with zero generation loss!
         final_hash = canonical_json_hash(
             {
                 "mode": "copy_clean",
@@ -3265,8 +3574,67 @@ def render_final_mp4(
             cache_mgr.set("final_mp4_hash", final_hash)
         return final_mp4
 
-    active_enc = get_active_encoder()
-    seg_total_dur = sum(float(m["seg_dur"]) for m in (rendered_segments_meta or []))
+    if not has_ass_events and has_badge and subscribe_badge_png is not None and subscribe_badge_cfg is not None:
+        active_enc = encoder_cache_tag()
+        final_hash = canonical_json_hash(
+            {
+                "mode": "clean_with_badge",
+                "clean": file_stat_fingerprint(clean_visual),
+                "badge": badge_fp,
+                "audio": audio_fp,
+                "encoder": active_enc,
+            }
+        )
+        if (
+            use_cache
+            and cache_mgr is not None
+            and final_mp4.exists()
+            and final_mp4.stat().st_size > 1024
+            and cache_mgr.get("final_mp4_hash") == final_hash
+        ):
+            cache_mgr.stats["final_mp4_hit"] = True
+            console.print("   [dim]Final MP4 Cache: HIT (unchanged clean stream + subscribe badge + audio)[/dim]")
+            return final_mp4
+
+        ovr_expr = build_overlay_expr(
+            subscribe_badge_cfg,
+            canvas_w=canvas_size[0],
+            canvas_h=canvas_size[1],
+            duration_sec=float(target_duration or 0.0),
+        )
+        run_ffmpeg_encoded(
+            lambda force_cpu: [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(clean_visual.resolve()),
+                "-i",
+                str(subscribe_badge_png.resolve()),
+                "-i",
+                str(voiceover_mp3.resolve()),
+                "-filter_complex",
+                f"[0:v][1:v]{ovr_expr}[v]",
+                "-map",
+                "[v]",
+                "-map",
+                "2:a:0",
+                *video_encode_args(crf=17, cpu_preset="fast", force_cpu=force_cpu, faststart=True),
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-shortest",
+                str(final_mp4.resolve()),
+            ],
+            cwd=run_dir.resolve(),
+            check=True,
+        )
+        if cache_mgr is not None:
+            cache_mgr.set("final_mp4_hash", final_hash)
+        return final_mp4
+
+    active_enc = encoder_cache_tag()
+    seg_total_dur =sum(float(m["seg_dur"]) for m in (rendered_segments_meta or []))
     can_smart_hardsub = (
         use_cache
         and cache_mgr is not None
@@ -3276,7 +3644,7 @@ def render_final_mp4(
 
     if can_smart_hardsub and cache_mgr is not None and rendered_segments_meta:
         ass_header, ass_events = parse_ass_document(ass_file)
-        ass_header_hash = canonical_json_hash(ass_header)
+        ass_header_hash = canonical_json_hash({"ass_header": ass_header, "badge_fp": badge_fp})
         sub_jobs: list[dict[str, Any]] = []
         for m in rendered_segments_meta:
             seg_st = float(m["seg_start_s"])
@@ -3307,6 +3675,7 @@ def render_final_mp4(
             {
                 "mode": "smart_hardsub",
                 "sub_segs": [j["sub_hash"] for j in sub_jobs],
+                "badge": badge_fp,
                 "audio": audio_fp,
             }
         )
@@ -3341,25 +3710,57 @@ def render_final_mp4(
                 tmp_sp = atomic_tmp_media_path(sp, f"hs{job['seg_idx']}")
                 vf_sub = f"setpts=PTS+{float(job['seg_start_s']):.3f}/TB,ass={ass_file.name},setpts=PTS-STARTPTS"
                 try:
-                    run_ffmpeg_encoded(
-                        lambda force_cpu: [
-                            "ffmpeg",
-                            "-y",
-                            "-i",
-                            str(job["clean_seg_path"].resolve()),
-                            "-vf",
-                            vf_sub,
-                            "-an",
-                            "-r",
-                            "30",
-                            *video_encode_args(crf=17, cpu_preset="fast", force_cpu=force_cpu, gop=30),
-                            "-video_track_timescale",
-                            "30000",
-                            str(tmp_sp.resolve()),
-                        ],
-                        cwd=run_dir.resolve(),
-                        check=True,
-                    )
+                    if has_badge and subscribe_badge_png is not None and subscribe_badge_cfg is not None:
+                        seg_ovr = build_overlay_expr(
+                            subscribe_badge_cfg,
+                            canvas_w=canvas_size[0],
+                            canvas_h=canvas_size[1],
+                            duration_sec=float(target_duration or 0.0),
+                            seg_offset_s=float(job["seg_start_s"]),
+                        )
+                        run_ffmpeg_encoded(
+                            lambda force_cpu: [
+                                "ffmpeg",
+                                "-y",
+                                "-i",
+                                str(job["clean_seg_path"].resolve()),
+                                "-i",
+                                str(subscribe_badge_png.resolve()),
+                                "-filter_complex",
+                                f"[0:v]{vf_sub}[vsub];[vsub][1:v]{seg_ovr}[v]",
+                                "-map",
+                                "[v]",
+                                "-an",
+                                "-r",
+                                "30",
+                                *video_encode_args(crf=17, cpu_preset="fast", force_cpu=force_cpu, gop=30),
+                                "-video_track_timescale",
+                                "30000",
+                                str(tmp_sp.resolve()),
+                            ],
+                            cwd=run_dir.resolve(),
+                            check=True,
+                        )
+                    else:
+                        run_ffmpeg_encoded(
+                            lambda force_cpu: [
+                                "ffmpeg",
+                                "-y",
+                                "-i",
+                                str(job["clean_seg_path"].resolve()),
+                                "-vf",
+                                vf_sub,
+                                "-an",
+                                "-r",
+                                "30",
+                                *video_encode_args(crf=17, cpu_preset="fast", force_cpu=force_cpu, gop=30),
+                                "-video_track_timescale",
+                                "30000",
+                                str(tmp_sp.resolve()),
+                            ],
+                            cwd=run_dir.resolve(),
+                            check=True,
+                        )
                     os.replace(tmp_sp, sp)
                 finally:
                     tmp_sp.unlink(missing_ok=True)
@@ -3432,6 +3833,7 @@ def render_final_mp4(
             "mode": "full_hardsub",
             "clean": file_stat_fingerprint(clean_visual),
             "ass": file_content_sha256(ass_file),
+            "badge": badge_fp,
             "audio": audio_fp,
             "encoder": active_enc,
         }
@@ -3448,31 +3850,66 @@ def render_final_mp4(
         return final_mp4
 
     # Run inside run_dir so relative `ass=subtitles.ass` avoids Windows drive-colon escaping issues
-    run_ffmpeg_encoded(
-        lambda force_cpu: [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(clean_visual.resolve()),
-            "-i",
-            str(voiceover_mp3.resolve()),
-            "-vf",
-            f"ass={ass_file.name}",
-            "-map",
-            "0:v:0",
-            "-map",
-            "1:a:0",
-            *video_encode_args(crf=17, cpu_preset="fast", force_cpu=force_cpu, faststart=True),
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-shortest",
-            str(final_mp4.resolve()),
-        ],
-        cwd=run_dir.resolve(),
-        check=True,
-    )
+    if has_badge and subscribe_badge_png is not None and subscribe_badge_cfg is not None:
+        ovr_expr = build_overlay_expr(
+            subscribe_badge_cfg,
+            canvas_w=canvas_size[0],
+            canvas_h=canvas_size[1],
+            duration_sec=float(target_duration or 0.0),
+        )
+        run_ffmpeg_encoded(
+            lambda force_cpu: [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(clean_visual.resolve()),
+                "-i",
+                str(subscribe_badge_png.resolve()),
+                "-i",
+                str(voiceover_mp3.resolve()),
+                "-filter_complex",
+                f"[0:v]ass={ass_file.name}[vsub];[vsub][1:v]{ovr_expr}[v]",
+                "-map",
+                "[v]",
+                "-map",
+                "2:a:0",
+                *video_encode_args(crf=17, cpu_preset="fast", force_cpu=force_cpu, faststart=True),
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-shortest",
+                str(final_mp4.resolve()),
+            ],
+            cwd=run_dir.resolve(),
+            check=True,
+        )
+    else:
+        run_ffmpeg_encoded(
+            lambda force_cpu: [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(clean_visual.resolve()),
+                "-i",
+                str(voiceover_mp3.resolve()),
+                "-vf",
+                f"ass={ass_file.name}",
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0",
+                *video_encode_args(crf=17, cpu_preset="fast", force_cpu=force_cpu, faststart=True),
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-shortest",
+                str(final_mp4.resolve()),
+            ],
+            cwd=run_dir.resolve(),
+            check=True,
+        )
     if cache_mgr is not None:
         cache_mgr.set("final_mp4_hash", full_final_hash)
     return final_mp4
@@ -3666,6 +4103,7 @@ def write_post_package(
         and (
             source_disclaimer in video_description
             or ("独自の解説・考察コンテンツ" in source_disclaimer and "独自の解説・考察コンテンツ" in video_description)
+            or ("この物語はフィクションです" in source_disclaimer and "この物語はフィクションです" in video_description)
         )
     )
     disclaimer_block = f"\n\n{source_disclaimer}" if (source_disclaimer and not disclaimer_already_present) else ""
@@ -4019,6 +4457,16 @@ async def build_pipeline(
     style_cfg = dna.get("voice_and_style", {})
     vis_cfg = dna.get("visual_and_editing_rules", {})
     comp_policy = dna.get("compliance_policy") if isinstance(dna.get("compliance_policy"), dict) else {}
+    _enc_archetype = str(
+        comp_policy.get("production_archetype")
+        or style_cfg.get("production_archetype")
+        or plan.get("production_archetype")
+        or ""
+    )
+    _enc_profile = set_encode_profile(
+        encode_profile_for_archetype(_enc_archetype, plan.get("encode_profile") or dna.get("encode_profile"))
+    )
+    console.print(f"   [dim]Encode profile: {_enc_profile} (archetype={_enc_archetype or 'n/a'})[/dim]")
     allow_mkt_override = bool(comp_policy.get("allow_plan_market_override", False))
     dna_mkt = str(dna.get("target_market") or dna.get("language") or "").strip().lower().split("-")[0]
     dna_map_std = str(dna.get("map_standard") or "").strip().lower()
@@ -4254,13 +4702,76 @@ async def build_pipeline(
                 reference_plain_text=clean_plain_narration,
             )
             cache_mgr.set("full_tts_hash", full_tts_hash)
+    elif tts_engine == "aivis":
+        from aivis_tts import AivisSpeechClient, AivisVoiceCast
+
+        aivis_cfg = {
+            **(style_cfg.get("aivis") if isinstance(style_cfg.get("aivis"), dict) else {}),
+            **(plan.get("aivis") if isinstance(plan.get("aivis"), dict) else {}),
+        }
+        aivis_client = AivisSpeechClient.from_config(aivis_cfg)
+        aivis_client.resolve_style_id()  # fail fast with a clear message if the engine/voice is missing
+        aivis_cast = AivisVoiceCast.from_plan(aivis_cfg, plan, narrator_client=aivis_client)
+        if aivis_cast is not None:
+            aivis_cast.resolve_all()
+            aivis_client = aivis_cast.narrator_client
+        if not cache_mgr.enabled or not non_empty_scenes:
+            raise RuntimeError("tts_engine='aivis' cần chế độ dựng giọng theo từng scene (bật cache, có narration).")
+        ja_extra_readings = normalize_reading_notes(plan.get("tts_reading_notes")) or None
+        ja_pause_profile = plan.get("ja_pause_profile") if isinstance(plan.get("ja_pause_profile"), dict) else None
+        _, _, ja_dict_fp = load_ja_pronunciation_config(extra_entries=ja_extra_readings)
+        if aivis_cfg.get("sync_user_dict", True):
+            global_pairs, _, _ = load_ja_pronunciation_config()
+            merged_dict = {**dict(global_pairs), **(ja_extra_readings or {})}
+            dict_rep = aivis_client.sync_user_dict(merged_dict)
+            if aivis_cast is not None:
+                aivis_cast.propagate_user_dict()
+            console.print(
+                f"[dim]AivisSpeech user dict: {len(aivis_client.dict_surfaces)}/{dict_rep['eligible']} từ "
+                f"(+{len(dict_rep['added'])} mới, {len(dict_rep['updated'])} cập nhật)[/dim]"
+            )
+            for err in dict_rep["errors"][:5]:
+                console.print(f"[yellow]⚠ Không thêm được vào từ điển (dùng thay kana): {err}[/yellow]")
+        voice_eq_preset = str(plan.get("voice_eq_preset") or style_cfg.get("voice_eq_preset") or "").strip()
+        if aivis_cast is not None:
+            cast_summary = ", ".join(f"{rk}={lbl}" for rk, lbl in aivis_cast.summary_labels().items())
+            console.print(f"[bold magenta]🎭 Hybrid Role Cast ({len(aivis_cast.summary_labels())} vai):[/bold magenta] {cast_summary}")
+        console.print(
+            f"[bold cyan]1. Incremental Per-Scene AivisSpeech ({aivis_client._style_label}, "
+            f"speed={aivis_client.speed_scale}, eq={voice_eq_preset or ('firm' if voice_firmness else 'off')}, "
+            f"pause={default_scene_pause:.2f}s, {len(non_empty_scenes)} scenes)...[/bold cyan]"
+        )
+        cues, scene_audio_spans = await synthesize_edge_per_scene_cached(
+            scenes_cfg,
+            voice_mp3,
+            cache_mgr,
+            voice="ja-aivis",
+            rate="+0%",
+            engine_tag=f"ja_kana_{ja_dict_fp}",
+            max_words_per_cue=6,
+            voice_firmness=voice_firmness,
+            aspect_mode=video_format,
+            default_inter_scene_pause_sec=default_scene_pause,
+            pause_profile=ja_pause_profile,
+            ja_extra_readings=ja_extra_readings,
+            aivis_client=aivis_client,
+            aivis_cast=aivis_cast,
+            voice_eq_preset=voice_eq_preset,
+        )
     else:
         is_edge_bcp47 = bool(re.match(r"^[a-z]{2,3}-[A-Z]{2}-", voice or ""))
         edge_voice = voice if is_edge_bcp47 else (style_cfg.get("fallback_edge_voice") or "vi-VN-HoaiMyNeural")
         edge_engine_tag = "edge_phonetic_v2"
+        ja_extra_readings = normalize_reading_notes(plan.get("tts_reading_notes")) or None
+        ja_pause_profile = plan.get("ja_pause_profile") if isinstance(plan.get("ja_pause_profile"), dict) else None
         if edge_voice.lower().startswith("ja-"):
-            _, _, ja_dict_fp = load_ja_pronunciation_config()
-            edge_engine_tag = f"edge_ja_kana_v3_{ja_dict_fp}"
+            _, _, ja_dict_fp = load_ja_pronunciation_config(extra_entries=ja_extra_readings)
+            edge_engine_tag = f"edge_ja_kana_v4_{ja_dict_fp}"
+        if (ja_pause_profile or ja_extra_readings) and not (len(non_empty_scenes) >= 1 and cache_mgr.enabled):
+            console.print(
+                "[bold yellow]⚠ `ja_pause_profile` / `tts_reading_notes` chỉ áp dụng ở chế độ Edge TTS theo từng scene "
+                "(cần bật cache) — lần dựng này sẽ bỏ qua.[/bold yellow]"
+            )
         if len(non_empty_scenes) >= 1 and cache_mgr.enabled:
             console.print(
                 f"[bold cyan]1. Incremental Per-Scene Edge-TTS 48kHz ({edge_voice}, {rate}, "
@@ -4277,6 +4788,8 @@ async def build_pipeline(
                 voice_firmness=voice_firmness,
                 aspect_mode=video_format,
                 default_inter_scene_pause_sec=default_scene_pause,
+                pause_profile=ja_pause_profile,
+                ja_extra_readings=ja_extra_readings,
             )
         else:
             full_tts_hash = compute_full_tts_hash(
@@ -4418,6 +4931,17 @@ async def build_pipeline(
         (run_dir / "scene_sync_timeline.json").write_text(
             json.dumps(scene_timeline, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        if (plan.get("_adapter") or {}).get("story_pacing"):
+            from fiction_guard import audit_story_pacing
+
+            pacing = audit_story_pacing(plan, dna, scene_timeline)
+            (run_dir / "story_pacing_audio.json").write_text(
+                json.dumps(pacing, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            for warning in pacing["warnings"]:
+                console.print(warning, markup=False)
+            if pacing["errors"]:
+                raise ValueError("[FICTION-PACING] " + "\n".join(pacing["errors"]))
         overrun_shots_list: list[dict[str, Any]] = []
         for sc_tl in scene_timeline:
             sc_id_tl = sc_tl.get("scene_id") or ""
@@ -4545,8 +5069,9 @@ async def build_pipeline(
         style_cfg.get("production_archetype") or plan.get("production_archetype") or ""
     ).strip().lower()
     _suppress_graphic_sfx = (
-        plan_channel_id in ("kosmos_nauka_pl", "kosmos_wissen_de")
+        plan_channel_id in ("kosmos_nauka_pl", "kosmos_wissen_de", "otonano_tomoshibi_jp")
         or _archetype_sfx == "audio_first_ambient"
+        or str(plan.get("content_type") or "").strip().lower() == "original_fiction"
         or bool(plan.get("disable_graphic_sfx"))
     )
     if not _suppress_graphic_sfx:
@@ -4660,6 +5185,24 @@ async def build_pipeline(
         burn_subtitles = bool(vis_cfg.get("burn_subtitles_long", False))
     else:
         burn_subtitles = bool(vis_cfg.get("burn_subtitles_short", vis_cfg.get("burn_subtitles", True)))
+    pacing_cfg = (dna.get("story_production_profile") or {}).get("story_pacing") or {}
+    if pacing_cfg.get("fix_ja_punctuation") and plan_target_market == "ja":
+        from ja_editorial import repair_ja_cue_boundaries
+
+        cues = repair_ja_cue_boundaries(cues)
+    is_original_fiction = str(plan.get("content_type") or "").strip().lower() == "original_fiction"
+    roudoku_chapter_cards: list[dict[str, Any]] = []
+    if is_original_fiction and is_long_16x9:
+        seen_ch_lbls: set[str] = set()
+        for seg_m in rendered_segments_meta or []:
+            ch_lbl = str(seg_m.get("chapter_title") or "").strip()
+            st_ch = float(seg_m.get("seg_start_s", 0.0))
+            if ch_lbl and ch_lbl not in seen_ch_lbls:
+                seen_ch_lbls.add(ch_lbl)
+                # Show chapter card from Chapter 2 onward (or after opening hook) for 3.6s
+                if st_ch >= 15.0:
+                    roudoku_chapter_cards.append({"start_s": round(st_ch + 0.15, 2), "duration_s": 3.6, "title": ch_lbl})
+
     ass_event_cnt = write_ass(
         cues,
         hook_banner,
@@ -4677,11 +5220,38 @@ async def build_pipeline(
         target_market=plan_target_market,
         subtitle_font=plan_subtitle_font,
         hook_banner_duration_sec=hook_banner_duration_sec,
+        chapter_cards=roudoku_chapter_cards,
+        senior_roudoku_telop=bool(is_original_fiction or plan_channel_id == "otonano_tomoshibi_jp"),
     )
     write_srt(cues, srt_path)
 
+    from subscribe_badge import (
+        badge_cache_fingerprint,
+        render_subscribe_badge_png,
+        resolve_subscribe_badge_config,
+    )
+
+    badge_cfg = resolve_subscribe_badge_config(
+        plan,
+        dna,
+        video_format=video_format,
+        target_market=plan_target_market,
+        channel_id=str(plan.get("channel_id") or dna.get("channel_id") or ""),
+        archetype=str(comp_policy.get("production_archetype") or ""),
+        duration_sec=target_dur,
+    )
+    badge_png: Path | None = None
+    if badge_cfg.get("active"):
+        bfp = badge_cache_fingerprint(badge_cfg, canvas_w, canvas_h)
+        cache_mgr.cache_dir.mkdir(parents=True, exist_ok=True)
+        badge_png = cache_mgr.cache_dir / f"subscribe_badge_{bfp[:12]}.png"
+        if not badge_png.exists() or badge_png.stat().st_size < 128:
+            render_subscribe_badge_png(badge_png, badge_cfg, canvas_w=canvas_w, canvas_h=canvas_h)
+        cache_mgr.mark_active(badge_png)
+
     sub_label = "Burned-In Subtitles" if burn_subtitles else "Clean VEXR Frame (No Bottom Subtitles)"
-    console.print(f"[bold cyan]3. Rendering ready-to-upload MP4 with Mastered Audio & {sub_label}...[/bold cyan]")
+    badge_label = f" + Floating Subscribe ({badge_cfg['corner']})" if badge_png else ""
+    console.print(f"[bold cyan]3. Rendering ready-to-upload MP4 with Mastered Audio & {sub_label}{badge_label}...[/bold cyan]")
     render_final_mp4(
         clean_visual,
         master_audio_mp3,
@@ -4692,6 +5262,9 @@ async def build_pipeline(
         rendered_segments_meta=rendered_segments_meta,
         cache_mgr=cache_mgr,
         target_duration=target_dur,
+        subscribe_badge_png=badge_png,
+        subscribe_badge_cfg=badge_cfg if badge_png else None,
+        canvas_size=(canvas_w, canvas_h),
     )
 
     console.print(f"[bold cyan]4. Generating Studio Thumbnail ({'1280x720 16:9' if is_long_16x9 else '1080x1920 9:16'}) & Publish Package...[/bold cyan]")
@@ -4736,6 +5309,7 @@ async def build_pipeline(
         "canvas_width": canvas_w,
         "canvas_height": canvas_h,
         "brand_tag": brand_tag,
+        "subscribe_corner_badge": badge_cfg,
         "burn_subtitles": burn_subtitles,
         "distinct_sources_count": distinct_src_cnt,
         "duration_sec": target_dur,

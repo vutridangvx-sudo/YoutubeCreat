@@ -37,6 +37,11 @@ if str(SRC_DIR) not in sys.path:
 
 from channel_manager import load_channel_dna  # noqa: E402
 from project_isolation import infer_channel_id_for_path, resolve_episode_root  # noqa: E402
+from tiktok_funnel_builder import (  # noqa: E402
+    DEFAULT_CUE_DURATION_SEC,
+    build_tiktok_funnel_video,
+    extract_short_channel_name,
+)
 from youtube_metadata import ANGLE_BRACKET_RE, RIVAL_PLATFORM_WORDS  # noqa: E402
 
 VALID_SHORT_POSTS_POLICIES = frozenset({"always", "on_demand"})
@@ -48,6 +53,7 @@ VALID_SHORT_PLATFORMS = frozenset(
         "facebook_short",
         "threads",
         "x_post",
+        "tiktok_funnel",
     }
 )
 
@@ -56,7 +62,49 @@ YOUTUBE_POLL_MIN_OPTIONS = 2
 YOUTUBE_POLL_MAX_OPTIONS = 4
 THREADS_CHAR_HARD_MAX = 500
 X_WEIGHTED_HARD_MAX = 280
+TIKTOK_CAPTION_HARD_MAX_JA = 220
+TIKTOK_CAPTION_HARD_MAX_DEFAULT = 300
+TIKTOK_COVER_HOOK_HARD_MAX_JA = 14
+TIKTOK_COVER_HOOK_HARD_MAX_DEFAULT = 32
+TIKTOK_HASHTAGS_MIN = 3
+TIKTOK_HASHTAGS_MAX = 5
 URL_RE = re.compile(r"https?://\S+", flags=re.IGNORECASE)
+TIKTOK_EXTERNAL_LINK_RE = re.compile(
+    r"(?:https?://|www\.|youtu\.be|youtube\.com|t\.co/|bit\.ly/)",
+    flags=re.IGNORECASE,
+)
+TIKTOK_HASHTAG_RE = re.compile(r"(?<!\w)#([^\s#.,!?、。！？「」『』()（）\[\]【】]+)")
+JA_GENERIC_HASHTAGS = frozenset(
+    {
+        "経済解説",
+        "組織崩壊",
+        "組織論",
+        "企業分析",
+        "日本の発明",
+        "日本の技術",
+        "仕組み解説",
+        "地図でわかる",
+        "世界経済",
+        "地政学",
+        "朗読",
+        "スカッとする話",
+        "人情",
+        "感動する話",
+        "シニア",
+        "経済学",
+        "解説",
+        "図解",
+        "教養",
+        "実は日本発",
+        "shorts",
+        "ショート",
+        "解説動画",
+        "日本経済",
+        "企業研究",
+        "雑学",
+        "衝撃",
+    }
+)
 
 
 def compute_x_weighted_length(text: str) -> int:
@@ -97,11 +145,26 @@ def get_companion_policy(dna: dict[str, Any] | None) -> dict[str, Any]:
             else ["youtube_community_text", "youtube_community_poll", "facebook_short", "threads"]
         )
     )
+    tt_raw = ck.get("tiktok_funnel") if isinstance(ck.get("tiktok_funnel"), dict) else {}
+    delay_raw = tt_raw.get("delay_hours_after_long")
+    delay_pair = (
+        [int(delay_raw[0]), int(delay_raw[1])]
+        if isinstance(delay_raw, list) and len(delay_raw) == 2
+        else [12, 24]
+    )
     return {
         "short_posts_policy": str(ck.get("short_posts_policy") or "always").strip(),
         "companion_short_policy": str(ck.get("companion_short_policy") or "on_demand").strip(),
         "short_platforms": list(ck.get("short_platforms") or default_platforms),
         "related_video_funnel": bool(ck.get("related_video_funnel", True)),
+        "tiktok_funnel": {
+            "enabled": bool(tt_raw.get("enabled", False)),
+            "youtube_channel_search_name": str(tt_raw.get("youtube_channel_search_name") or "").strip(),
+            "preferred_window_jst": str(tt_raw.get("preferred_window_jst") or "19:00-22:00").strip(),
+            "delay_hours_after_long": delay_pair,
+            "audience_region_check_pct": int(tt_raw.get("audience_region_check_pct") or 60),
+            "cue_duration_sec": float(tt_raw.get("cue_duration_sec") or DEFAULT_CUE_DURATION_SEC),
+        },
     }
 
 
@@ -128,10 +191,19 @@ def locate_episode_streams(episode_root: Path) -> dict[str, Any]:
         else ((ep / "thumbnail_16x9.jpg") if (ep / "thumbnail_16x9.jpg").is_file() else None)
     )
 
+    named_short_dirs = (
+        sorted(p for p in ep.iterdir() if p.is_dir() and p.name.lower().startswith("short_"))
+        if ep.is_dir()
+        else []
+    )
     short_mp4 = (
         (ep / "short" / "final_short.mp4")
         if (ep / "short" / "final_short.mp4").is_file()
-        else ((ep / "final_short.mp4") if (ep / "final_short.mp4").is_file() else None)
+        else (
+            (ep / "final_short.mp4")
+            if (ep / "final_short.mp4").is_file()
+            else next((d / "final_short.mp4" for d in named_short_dirs if (d / "final_short.mp4").is_file()), None)
+        )
     )
     short_plan = (
         (ep / "short" / "script_plan.json")
@@ -139,18 +211,31 @@ def locate_episode_streams(episode_root: Path) -> dict[str, Any]:
         else (
             (ep / "script_plan.json")
             if (ep / "script_plan.json").is_file() and (ep / "final_short.mp4").is_file()
-            else None
+            else next((d / "script_plan.json" for d in named_short_dirs if (d / "script_plan.json").is_file()), None)
         )
     )
     short_thumb = (
         (ep / "short" / "thumbnail_9x16.jpg")
         if (ep / "short" / "thumbnail_9x16.jpg").is_file()
-        else ((ep / "thumbnail_9x16.jpg") if (ep / "thumbnail_9x16.jpg").is_file() else None)
+        else (
+            (ep / "thumbnail_9x16.jpg")
+            if (ep / "thumbnail_9x16.jpg").is_file()
+            else next((d / "thumbnail_9x16.jpg" for d in named_short_dirs if (d / "thumbnail_9x16.jpg").is_file()), None)
+        )
     )
     short_post_pkg = (
         (ep / "short" / "post_package.md")
         if (ep / "short" / "post_package.md").is_file()
-        else None
+        else next((d / "post_package.md" for d in named_short_dirs if (d / "post_package.md").is_file()), None)
+    )
+    tiktok_funnel_mp4 = (
+        (ep / "short" / "final_tiktok_funnel.mp4")
+        if (ep / "short" / "final_tiktok_funnel.mp4").is_file()
+        else (
+            (ep / "final_tiktok_funnel.mp4")
+            if (ep / "final_tiktok_funnel.mp4").is_file()
+            else next((d / "final_tiktok_funnel.mp4" for d in named_short_dirs if (d / "final_tiktok_funnel.mp4").is_file()), None)
+        )
     )
     social_md = (ep / "social_posts.md") if (ep / "social_posts.md").is_file() else None
     article_md = (ep / "editorial_article.md") if (ep / "editorial_article.md").is_file() else None
@@ -184,6 +269,7 @@ def locate_episode_streams(episode_root: Path) -> dict[str, Any]:
         "short_thumb": short_thumb,
         "short_post_pkg": short_post_pkg,
         "short_title": short_title,
+        "tiktok_funnel_mp4": tiktok_funnel_mp4,
         "social_md": social_md,
         "article_md": article_md,
     }
@@ -193,9 +279,11 @@ def audit_companion_posts(
     companion_posts: dict[str, Any],
     *,
     required_platforms: list[str] | None = None,
+    market: str = "vi",
 ) -> dict[str, Any]:
     """
-    Validate a `companion_posts` dictionary against YouTube Studio, Poll, X, and Threads hard limits.
+    Validate a `companion_posts` dictionary against YouTube Studio, Poll, X, Threads,
+    and TikTok->YouTube Funnel hard limits.
     """
     errors: list[str] = []
     warnings: list[str] = []
@@ -226,7 +314,7 @@ def audit_companion_posts(
             errors.append("`youtube_community_text` chứa dấu ngoặc nhọn `<` hoặc `>` (bị YouTube chặn).")
         low_yt = yt_text.casefold()
         for rival in RIVAL_PLATFORM_WORDS:
-            if re.search(rf"\b{re.escape(rival)}\b", low_yt):
+            if re.search(rf"(?<![a-z0-9]){re.escape(rival)}(?![a-z0-9])", low_yt):
                 errors.append(f"`youtube_community_text` nhắc tên nền tảng đối thủ '{rival}'.")
         if len(yt_text) > 1200:
             warnings.append(f"`youtube_community_text` hơi dài ({len(yt_text)} ký tự; khuyến nghị 150–650 ký tự để đọc nhanh trên mobile).")
@@ -298,11 +386,300 @@ def audit_companion_posts(
                 f"`x_post` vượt trần X/Twitter: {w_len}/{X_WEIGHTED_HARD_MAX} weighted chars (lưu ý chữ Nhật CJK tính hệ số 2 ký tự/chữ)."
             )
 
+    # 6. TikTok -> YouTube Search-Intent Funnel (`tiktok_funnel`)
+    tt = companion_posts.get("tiktok_funnel")
+    if "tiktok_funnel" in req and not isinstance(tt, dict):
+        errors.append("Thiếu `tiktok_funnel` (Gói phễu TikTok → YouTube Search-Intent).")
+    if isinstance(tt, dict):
+        mkt = (market or "vi").strip().lower().split("-")[0]
+        tt_caption = str(tt.get("caption") or "").strip()
+        tt_pinned = str(tt.get("pinned_comment") or "").strip()
+        tt_cover = str(tt.get("cover_hook") or "").strip()
+        tt_cue = str(tt.get("search_cue") or "").strip()
+        explicit_tags = tt.get("hashtags")
+
+        cap_limit = TIKTOK_CAPTION_HARD_MAX_JA if mkt == "ja" else TIKTOK_CAPTION_HARD_MAX_DEFAULT
+        cover_limit = TIKTOK_COVER_HOOK_HARD_MAX_JA if mkt == "ja" else TIKTOK_COVER_HOOK_HARD_MAX_DEFAULT
+
+        stats["tiktok_caption_chars"] = len(tt_caption)
+        stats["tiktok_cover_hook_chars"] = len(tt_cover)
+
+        for field_name, field_val in (
+            ("caption", tt_caption),
+            ("pinned_comment", tt_pinned),
+            ("cover_hook", tt_cover),
+            ("search_cue", tt_cue),
+        ):
+            if not field_val:
+                errors.append(f"`tiktok_funnel.{field_name}` đang để trống.")
+            elif TIKTOK_EXTERNAL_LINK_RE.search(field_val):
+                errors.append(
+                    f"`tiktok_funnel.{field_name}` chứa URL/link ngoài (cấm tuyệt đối trên TikTok để tránh bị bóp phân phối; chỉ dùng Search-Intent Cue + icon YouTube ở Profile)."
+                )
+
+        if tt_caption and len(tt_caption) > cap_limit:
+            errors.append(
+                f"`tiktok_funnel.caption` dài {len(tt_caption)}/{cap_limit} ký tự (chuẩn gọn cho thị trường `{mkt}`)."
+            )
+
+        if tt_cover and len(tt_cover) > cover_limit:
+            errors.append(
+                f"`tiktok_funnel.cover_hook` dài {len(tt_cover)}/{cover_limit} ký tự (cần súc tích để đọc nhanh trên lưới 3 cột TikTok)."
+            )
+
+        if tt_cue:
+            has_yt = "youtube" in tt_cue.casefold()
+            has_quote = bool(re.search(r"「[^」]{2,}」|[\"“][^\"”]{2,}[\"”]", tt_cue))
+            if not has_yt or not has_quote:
+                errors.append(
+                    "`tiktok_funnel.search_cue` phải nhắc 'YouTube' và đặt cụm tìm kiếm trong ngoặc `「...」` (hoặc `\"...\"`)."
+                )
+
+        if isinstance(explicit_tags, list) and explicit_tags:
+            tag_list = [str(t).strip().lstrip("#") for t in explicit_tags if str(t).strip().lstrip("#")]
+        else:
+            tag_list = TIKTOK_HASHTAG_RE.findall(tt_caption)
+        stats["tiktok_hashtags_count"] = len(tag_list)
+        if not (TIKTOK_HASHTAGS_MIN <= len(tag_list) <= TIKTOK_HASHTAGS_MAX):
+            errors.append(
+                f"`tiktok_funnel` có {len(tag_list)} hashtags (chuẩn yêu cầu {TIKTOK_HASHTAGS_MIN}–{TIKTOK_HASHTAGS_MAX} hashtags sát chủ đề)."
+            )
+
     return {
         "passed": len(errors) == 0,
         "errors": errors,
         "warnings": warnings,
         "stats": stats,
+    }
+
+
+def _clean_plain(s: str) -> str:
+    return (
+        str(s or "")
+        .replace("<=", "≤")
+        .replace(">=", "≥")
+        .replace("->", "→")
+        .replace("<", "")
+        .replace(">", "")
+        .strip()
+    )
+
+
+def _strip_urls(s: str) -> str:
+    cleaned = TIKTOK_EXTERNAL_LINK_RE.sub("", s)
+    cleaned = re.sub(r"https?://\S+", "", cleaned, flags=re.IGNORECASE)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
+def _trim_at_boundary(text: str, max_chars: int) -> str:
+    """Trim text cleanly at sentence/clause punctuation instead of cutting mid-word."""
+    s = str(text or "").strip()
+    if len(s) <= max_chars:
+        return s
+    head = s[:max_chars]
+    # Prefer ending on a complete sentence
+    best_sent = max(head.rfind("。"), head.rfind("？"), head.rfind("！"), head.rfind("?"), head.rfind("!"))
+    if best_sent >= int(max_chars * 0.45):
+        return head[: best_sent + 1].strip()
+    # Otherwise break at comma/space with ellipsis
+    best_clause = max(head.rfind("、"), head.rfind(" "), head.rfind("　"))
+    if best_clause >= int(max_chars * 0.5):
+        return head[:best_clause].rstrip("、, ") + "…"
+    return head.rstrip("、, ") + "…"
+
+
+def extract_tiktok_search_keyword(plan: dict[str, Any], dna: dict[str, Any] | None = None) -> str:
+    """Derive a concise, searchable topic keyword (<=12 JP chars / <=28 Latin chars)."""
+    lang = str(plan.get("language") or (dna or {}).get("language") or "vi").strip().lower().split("-")[0]
+    explicit = _clean_plain(str(plan.get("tiktok_search_keyword") or ""))
+    if explicit:
+        return explicit[:12] if lang == "ja" else explicit[:28]
+
+    # Never pick the channel's own brand/short name as the topic keyword (avoids "崩壊の構造 崩壊の構造").
+    cid = str((dna or {}).get("channel_id") or plan.get("channel_id") or "").strip()
+    ch_name = str((dna or {}).get("channel_name") or "").strip()
+    policy_tt = get_companion_policy(dna)["tiktok_funnel"] if dna else {}
+    own_names = {
+        extract_short_channel_name(ch_name, str(policy_tt.get("youtube_channel_search_name") or "")).casefold(),
+        ch_name.casefold(),
+        cid.casefold(),
+    }
+    own_names.discard("")
+    generic_folded = {t.casefold() for t in JA_GENERIC_HASHTAGS}
+
+    raw_tags = [str(h).strip().lstrip("#") for h in (plan.get("hashtags") or []) if str(h).strip().lstrip("#")]
+    for tag in raw_tags:
+        low = tag.casefold()
+        if low in generic_folded or low in own_names:
+            continue
+        if len(tag) >= 2:
+            return tag[:12] if lang == "ja" else tag[:28]
+
+    titles = [str(t).strip() for t in (plan.get("title_options") or []) if str(t).strip()]
+    main_title = _clean_plain(titles[0] if titles else str(plan.get("title") or ""))
+    if not main_title:
+        return ""
+    if lang == "ja":
+        bracket = re.search(r"【([^】]{2,12})】", main_title)
+        if bracket:
+            return bracket.group(1).strip()
+        stripped = re.sub(r"【[^】]*】|\[[^\]]*\]", "", main_title).strip()
+        first_chunk = re.split(r"[？?！!。、｜|—―・…]", stripped)[0].strip()
+        return (first_chunk or stripped)[:12]
+    words = main_title.split()
+    return " ".join(words[:4])[:28]
+
+
+def _pick_tiktok_hashtags(plan: dict[str, Any], dna: dict[str, Any] | None, *, lang: str) -> list[str]:
+    candidates: list[str] = []
+    seen: set[str] = set()
+    seo_tags = (((dna or {}).get("channel_seo") or {}).get("default_hashtags")) or []
+    for raw in list(plan.get("hashtags") or []) + list(seo_tags):
+        tag = _clean_plain(str(raw)).lstrip("#").replace(" ", "")
+        tag = re.sub(r"[.,!?、。！？「」『』()（）\[\]【】]", "", tag)
+        if not tag:
+            continue
+        low = tag.casefold()
+        if low in seen:
+            continue
+        seen.add(low)
+        candidates.append(f"#{tag}")
+        if len(candidates) >= 4:
+            break
+
+    fallbacks = (
+        ["#経済解説", "#日本の技術", "#教養"]
+        if lang == "ja"
+        else ["#kinhte", "#phantich", "#kienthuc"]
+    )
+    if lang == "ja":
+        is_roudoku = (
+            str(plan.get("content_type") or "").strip().lower() == "original_fiction"
+            or str((dna or {}).get("channel_id") or plan.get("channel_id") or "").strip() == "otonano_tomoshibi_jp"
+        )
+        if is_roudoku:
+            fallbacks = ["#朗読", "#人情", "#大人の朗読"]
+    for fb in fallbacks:
+        if len(candidates) >= TIKTOK_HASHTAGS_MIN:
+            break
+        if fb.lstrip("#").casefold() not in seen:
+            seen.add(fb.lstrip("#").casefold())
+            candidates.append(fb)
+    return candidates[:TIKTOK_HASHTAGS_MAX]
+
+
+def synthesize_default_tiktok_funnel(
+    plan: dict[str, Any],
+    dna: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Synthesize a link-free TikTok -> YouTube Search-Intent Funnel kit localized for the channel.
+    Priority: Japanese (`ja`) polite `です・ます調`, separating fiction (`otonano_tomoshibi_jp`)
+    from analysis/invention channels.
+    """
+    lang = str(plan.get("language") or (dna or {}).get("language") or "vi").strip().lower().split("-")[0]
+    cid = str((dna or {}).get("channel_id") or plan.get("channel_id") or "").strip()
+    ch_name = str((dna or {}).get("channel_name") or cid or "").strip()
+    policy = get_companion_policy(dna)
+    tt_pol = policy["tiktok_funnel"]
+
+    short_ch_name = extract_short_channel_name(ch_name, tt_pol["youtube_channel_search_name"]) or cid or "Channel"
+    search_kw = extract_tiktok_search_keyword(plan, dna=dna)
+    search_query = f"{short_ch_name} {search_kw}".strip() if search_kw else short_ch_name
+
+    titles = [str(t).strip() for t in (plan.get("title_options") or []) if str(t).strip()]
+    main_title = _strip_urls(_clean_plain(titles[0] if titles else str(plan.get("title") or "")))
+    caption_src = _strip_urls(_clean_plain(str(plan.get("caption") or "")))
+    tags = _pick_tiktok_hashtags(plan, dna, lang=lang)
+    tags_str = " ".join(tags)
+
+    delay_lo, delay_hi = tt_pol["delay_hours_after_long"]
+    region_pct = tt_pol["audience_region_check_pct"]
+    win_jst = tt_pol["preferred_window_jst"]
+
+    if lang == "ja":
+        is_roudoku = (
+            str(plan.get("content_type") or "").strip().lower() == "original_fiction"
+            or cid == "otonano_tomoshibi_jp"
+        )
+        search_cue = f"🔎 YouTubeで検索「{search_query}」"
+        cover_raw = (search_kw or re.sub(r"【[^】]*】", "", main_title) or short_ch_name).strip()
+        cover_hook = cover_raw[:TIKTOK_COVER_HOOK_HARD_MAX_JA]
+
+        if is_roudoku:
+            cta_line = f"続きの静かな本編は「{search_query}」でYouTube検索していただけます。"
+            pinned = (
+                f"最後までご覧いただきありがとうございます。本編の朗読（フル尺）は"
+                f"YouTubeで「{search_query}」と検索いただくか、プロフィール欄のYouTubeアイコンからお聴きいただけます。"
+            )
+            hook_line = _trim_at_boundary(main_title, 36) if main_title else "大人のための静かな朗読"
+            teaser_body = _trim_at_boundary(caption_src, 68) if caption_src else "穏やかな語りでお届けする人情と品格の物語です。"
+        else:
+            cta_line = f"フル解説と根拠データは「{search_query}」でYouTube検索。"
+            pinned = (
+                f"ご視聴ありがとうございます。データと図解を含む本編フル解説は、"
+                f"YouTubeで「{search_query}」と検索いただくか、プロフィール欄のYouTubeアイコンからご覧いただけます。"
+            )
+            hook_line = _trim_at_boundary(main_title, 36) if main_title else search_query
+            teaser_body = _trim_at_boundary(caption_src, 68) if caption_src else "数字と一次資料で背景の構造を整理しました。"
+
+        # Assemble caption strictly <= 220 JP chars with tags intact
+        prefix = f"{hook_line}\n{teaser_body}\n{cta_line}\n"
+        max_prefix = TIKTOK_CAPTION_HARD_MAX_JA - len(tags_str)
+        if len(prefix) > max_prefix:
+            keep = max(20, max_prefix - len(cta_line) - 6)
+            short_hook = _trim_at_boundary(hook_line, keep)
+            prefix = f"{short_hook}\n{cta_line}\n"
+        tt_caption = f"{prefix}{tags_str}".strip()
+        if len(tt_caption) > TIKTOK_CAPTION_HARD_MAX_JA:
+            tt_caption = f"{cta_line}\n{tags_str}".strip()[:TIKTOK_CAPTION_HARD_MAX_JA]
+
+        return {
+            "caption": tt_caption,
+            "hashtags": tags,
+            "cover_hook": cover_hook,
+            "search_channel_name": short_ch_name,
+            "search_keyword": search_kw,
+            "search_cue": search_cue,
+            "pinned_comment": pinned,
+            "posting_schedule_note": f"{win_jst} JST（17:00–20:00 VN）— 本編公開の {delay_lo}–{delay_hi} 時間後",
+            "audience_region_check": f"投稿3本後にインサイトの視聴者地域（Top Locations）を確認し、Japan ≥ {region_pct}% を満たしているか検証する。",
+            "has_external_url": False,
+        }
+
+    # Generic fallback for other markets (`vi`, `pl`, `de`, `ko`, etc.)
+    search_cue = f'🔎 Search YouTube "{search_query}"'
+    cover_hook = (search_kw or main_title or short_ch_name)[:TIKTOK_COVER_HOOK_HARD_MAX_DEFAULT]
+    cta_line = f'Full episode: search "{search_query}" on YouTube.'
+    if lang == "vi":
+        search_cue = f'🔎 Tìm trên YouTube "{search_query}"'
+        cta_line = f'Xem bản đầy đủ: tìm "{search_query}" trên YouTube.'
+        pinned = (
+            f'Cảm ơn bạn đã xem! Bản phân tích đầy đủ có trong mục YouTube trên hồ sơ, '
+            f'hoặc tìm "{search_query}" trên YouTube nhé.'
+        )
+    else:
+        pinned = (
+            f'Thanks for watching! Find the full episode via the YouTube icon on our profile, '
+            f'or search "{search_query}" on YouTube.'
+        )
+
+    prefix = f"{main_title[:80]}\n{cta_line}\n"
+    max_prefix = TIKTOK_CAPTION_HARD_MAX_DEFAULT - len(tags_str)
+    if len(prefix) > max_prefix:
+        prefix = f"{cta_line}\n"
+    tt_caption = f"{prefix}{tags_str}".strip()[:TIKTOK_CAPTION_HARD_MAX_DEFAULT]
+    return {
+        "caption": tt_caption,
+        "hashtags": tags,
+        "cover_hook": cover_hook,
+        "search_channel_name": short_ch_name,
+        "search_keyword": search_kw,
+        "search_cue": search_cue,
+        "pinned_comment": pinned,
+        "posting_schedule_note": f"Đăng sau tập dài {delay_lo}–{delay_hi} giờ vào khung giờ tối thị trường đích.",
+        "audience_region_check": f"Kiểm tra Top Locations ≥ {region_pct}% đúng thị trường đích sau 3 clip đầu.",
+        "has_external_url": False,
     }
 
 
@@ -333,28 +710,47 @@ def synthesize_default_companion_posts(
     pinned = _clean(pinned)
 
     if lang == "ja":
+        is_roudoku_fiction = (
+            str(plan.get("content_type") or "").strip().lower() == "original_fiction"
+            or str((dna or {}).get("channel_id") or plan.get("channel_id") or "").strip() == "otonano_tomoshibi_jp"
+        )
         yt_text = f"【新作公開】{main_title}\n\n{caption}\n\n{pinned or '皆さんはどう思いますか？ぜひコメント欄で教えてください。'}"
-        poll = {
-            "question": f"{main_title[:55]} — 一番の要因は何だと思いますか？",
-            "options": [
-                "経営・組織の構造的な判断ミス",
-                "市場環境・技術変化のスピード",
-                "資金繰り・コスト構造の歪み",
-                "動画を見てから判断したい",
-            ],
-            "follow_up_comment": f"詳しいデータ検証は本編動画で解説しています → 「{main_title}」",
-        }
+        if is_roudoku_fiction:
+            poll = {
+                "question": "今回の物語、皆さんが主人公と同じ立場ならどのように対応されますか？",
+                "options": [
+                    "静かに距離を置き、自分の誇りと暮らしを守る",
+                    "契約や権利をはっきり示して毅然と対処する",
+                    "一度は話し合い、それでも駄目なら決別する",
+                    "まずは本編を最後まで聴いて見届けたい",
+                ],
+                "follow_up_comment": f"本編の朗読はこちらでお聴きいただけます → 「{main_title}」ぜひご感想もお聞かせください。",
+            }
+        else:
+            poll = {
+                "question": f"{main_title[:55]} — 一番の要因は何だと思いますか？",
+                "options": [
+                    "経営・組織の構造的な判断ミス",
+                    "市場環境・技術変化のスピード",
+                    "資金繰り・コスト構造の歪み",
+                    "動画を見てから判断したい",
+                ],
+                "follow_up_comment": f"詳しいデータ検証は本編動画で解説しています → 「{main_title}」",
+            }
         # Keep X post strictly <= 280 weighted (~135 JP chars)
         x_core = f"【{main_title[:36]}】\n{caption[:62]}"
         if compute_x_weighted_length(f"{x_core}\n{tags_str}") <= 270:
             x_body = f"{x_core}\n{tags_str}".strip()
         else:
             x_body = x_core[:125]
-        return {
+        res_ja: dict[str, Any] = {
             "youtube_community_text": {"body": yt_text.strip()},
             "youtube_community_poll": poll,
             "x_post": {"body": x_body},
         }
+        if get_companion_policy(dna)["tiktok_funnel"]["enabled"]:
+            res_ja["tiktok_funnel"] = synthesize_default_tiktok_funnel(plan, dna=dna)
+        return res_ja
 
     if lang == "pl":
         yt_text = f"Nowy odcinek na kanale: {main_title}\n\n{caption}\n\n{pinned or 'Dajcie znać w komentarzu, jak wygląda to u Was!'}"
@@ -485,13 +881,20 @@ def write_social_posts_package(
     policy = get_companion_policy(dna)
     raw_cp = plan.get("companion_posts")
     used_synthesized = False
+    tiktok_funnel_synthesized = False
     if isinstance(raw_cp, dict) and raw_cp:
-        cp = raw_cp
+        cp = dict(raw_cp)
     else:
         cp = synthesize_default_companion_posts(plan, dna=dna)
         used_synthesized = True
 
-    audit = audit_companion_posts(cp, required_platforms=policy["short_platforms"])
+    tt_policy = policy["tiktok_funnel"]
+    if tt_policy["enabled"] and not isinstance(cp.get("tiktok_funnel"), dict):
+        cp["tiktok_funnel"] = synthesize_default_tiktok_funnel(plan, dna=dna)
+        tiktok_funnel_synthesized = True
+
+    lang = str(plan.get("language") or (dna or {}).get("language") or "vi").strip().lower()
+    audit = audit_companion_posts(cp, required_platforms=policy["short_platforms"], market=lang)
     if not audit["passed"]:
         err_joined = "\n  - ".join(audit["errors"])
         raise ValueError(f"[companion_kit] Bộ bài đăng ngắn vi phạm quy chuẩn:\n  - {err_joined}")
@@ -499,7 +902,6 @@ def write_social_posts_package(
     streams = locate_episode_streams(ep)
     target_md = (out_md or (ep / "social_posts.md")).resolve()
     ch_name = str((dna or {}).get("channel_name") or cid or "Studio").strip()
-    lang = str(plan.get("language") or (dna or {}).get("language") or "vi").strip().lower()
 
     def _extract_body_and_vi(item: Any) -> tuple[str, str, str]:
         if isinstance(item, dict):
@@ -578,6 +980,55 @@ def write_social_posts_package(
             f"```text\n{x_body}\n```{x_vi_md}"
         )
 
+    # 6. TikTok -> YouTube Funnel (`tiktok_funnel`) — isolated from YouTube metadata
+    tt_data = cp.get("tiktok_funnel")
+    if isinstance(tt_data, dict):
+        tt_cap = str(tt_data.get("caption") or "").strip()
+        tt_cover = str(tt_data.get("cover_hook") or "").strip()
+        tt_cue = str(tt_data.get("search_cue") or "").strip()
+        tt_pin = str(tt_data.get("pinned_comment") or "").strip()
+        tt_sched = str(tt_data.get("posting_schedule_note") or "").strip()
+        tt_region = str(tt_data.get("audience_region_check") or "").strip()
+        tt_mp4 = streams.get("tiktok_funnel_mp4")
+        cap_max = TIKTOK_CAPTION_HARD_MAX_JA if lang == "ja" else TIKTOK_CAPTION_HARD_MAX_DEFAULT
+        tt_mp4_line = (
+            f"`{tt_mp4}` *(ĐÃ SẴN SÀNG)*"
+            if tt_mp4
+            else f"`{ep / 'short' / 'final_tiktok_funnel.mp4'}` *(Chưa dựng — chạy `studio_pipeline.py companion --channel {cid or '<id>'} --run-dir \"{ep}\" --build-tiktok-funnel`)*"
+        )
+        related_warn = ""
+        short_plan_p = streams.get("short_plan")
+        if short_plan_p and Path(short_plan_p).is_file():
+            try:
+                sp_txt = Path(short_plan_p).read_text(encoding="utf-8")
+                if "関連動画" in sp_txt:
+                    related_warn = (
+                        "\n- **Lưu ý kiểm duyệt lời thoại:** Bản Short hiện có cụm `関連動画` (dành cho YouTube Shorts). "
+                        "Thẻ **YouTube Search Cue** ở 3.5 giây cuối của `final_tiktok_funnel.mp4` giúp che/bổ trợ hướng tìm kiếm; "
+                        "nên cân nhắc dùng câu kết trung tính ở các tập Short sau nếu tái sử dụng đa nền tảng.\n"
+                    )
+            except OSError:
+                pass
+        tt_src_note = " *(tự sinh chuẩn thị trường từ kịch bản)*" if (used_synthesized or tiktok_funnel_synthesized) else ""
+        default_win_jst = tt_policy["preferred_window_jst"]
+        d_lo, d_hi = tt_policy["delay_hours_after_long"]
+        r_pct = tt_policy["audience_region_check_pct"]
+        sched_line = tt_sched or f"{default_win_jst} JST (sau tập dài {d_lo}–{d_hi}h)"
+        region_line = tt_region or f"Sau 3 clip đầu, kiểm tra Top Locations ≥ {r_pct}% đúng quốc gia."
+        sections.append(
+            f"## 6. Gói TikTok Phễu YouTube (`tiktok_funnel` — Độc lập hoàn toàn với YouTube){tt_src_note}\n"
+            f"> **Cách ly nền tảng:** Không chép nội dung mục này sang `post_package.md`, `youtube_community_text` hay mô tả YouTube.\n\n"
+            f"- **Video đăng TikTok (giữ sạch `final_short.mp4` cho YouTube):** {tt_mp4_line}\n"
+            f"- **Chữ bìa 3 cột (`cover_hook` — `{len(tt_cover)}` ký tự):** `{tt_cover}`\n"
+            f"- **Câu kéo tìm kiếm trên khung hình cuối (`search_cue`):** `{tt_cue}`\n"
+            f"- **Lịch đăng vàng:** {sched_line}\n"
+            f"- **Kiểm định tệp khán giả:** {region_line}\n"
+            f"- **Gắn kết Profile chính chủ:** Gắn nút **icon YouTube** trong phần chỉnh sửa hồ sơ TikTok; **tuyệt đối không** dán link URL trần vào caption hay bình luận.\n"
+            f"{related_warn}\n"
+            f"- **Caption TikTok (`{len(tt_cap)}/{cap_max}` ký tự — 0 link ngoài):**\n```text\n{tt_cap}\n```\n"
+            f"- **Bình luận ghim (`pinned_comment` — 0 link ngoài):**\n```text\n{tt_pin}\n```\n"
+        )
+
     funnel_md = render_related_video_funnel_guide(streams, dna=dna)
     article_line = f"\n- **Bài luận dài độc lập (`editorial_article.md`):** `{streams['article_md']}`" if streams.get("article_md") else ""
     src_mode = "Tự động trích xuất an toàn từ kịch bản" if used_synthesized else "Biên tập chuyên biệt (`companion_posts`)"
@@ -596,6 +1047,7 @@ def write_social_posts_package(
         "passed": True,
         "social_posts_path": str(target_md),
         "used_synthesized": used_synthesized,
+        "tiktok_funnel_synthesized": tiktok_funnel_synthesized,
         "audit": audit,
         "policy": policy,
     }
@@ -756,6 +1208,13 @@ def audit_episode_companion_kit(
             f"Lưu ý: `{cid}` là kênh nghe ngủ/tĩnh lặng (`optional_sleep_safe`) — cân nhắc kỹ trước khi đăng Short lên cùng kênh chính."
         )
 
+    tt_pol = policy["tiktok_funnel"]
+    has_tiktok_mp4 = streams["tiktok_funnel_mp4"] is not None
+    if tt_pol["enabled"] and has_short and not has_tiktok_mp4:
+        recommendations.append(
+            f"Kênh `{cid}` đã bật `tiktok_funnel`: có thể dựng `short/final_tiktok_funnel.mp4` bằng `--build-tiktok-funnel`."
+        )
+
     return {
         "passed": len(missing_required) == 0,
         "channel_id": cid,
@@ -764,11 +1223,67 @@ def audit_episode_companion_kit(
         "policy": policy,
         "has_long_mp4": has_long,
         "has_short_mp4": has_short,
+        "has_tiktok_funnel_mp4": has_tiktok_mp4,
+        "tiktok_funnel_enabled": tt_pol["enabled"],
         "has_social_posts_md": has_social,
         "has_editorial_article_md": streams["article_md"] is not None,
         "missing_required": missing_required,
         "recommendations": recommendations,
     }
+
+
+def build_episode_tiktok_funnel(
+    episode_root: Path,
+    *,
+    channel_id: str = "",
+    plan: dict[str, Any] | None = None,
+    short_mp4: Path | None = None,
+    out_mp4: Path | None = None,
+    keyword: str = "",
+    cue_sec: float | None = None,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Build `<episode_root>/short/final_tiktok_funnel.mp4` using channel DNA and episode metadata."""
+    ep = resolve_episode_root(episode_root)
+    streams = locate_episode_streams(ep)
+    if plan is None:
+        cand_plan = streams.get("short_plan") or streams.get("long_plan")
+        if cand_plan and Path(cand_plan).is_file():
+            try:
+                plan = json.loads(Path(cand_plan).read_text(encoding="utf-8"))
+            except Exception:
+                plan = {}
+        else:
+            plan = {}
+    cid = str(channel_id or plan.get("channel_id") or infer_channel_id_for_path(ep, plan) or "").strip()
+    dna = load_channel_dna(cid) if cid else {}
+    policy = get_companion_policy(dna)
+    tt_pol = policy["tiktok_funnel"]
+
+    src_mp4 = Path(short_mp4).resolve() if short_mp4 else streams.get("short_mp4")
+    if not src_mp4 or not Path(src_mp4).is_file():
+        raise FileNotFoundError(
+            f"Không tìm thấy `short/final_short.mp4` trong `{ep}` để dựng bản phễu TikTok."
+        )
+
+    market = str(plan.get("target_market") or dna.get("target_market") or plan.get("language") or "ja").strip().lower()
+    ch_name = str(dna.get("channel_name") or cid or "").strip()
+    search_ch = extract_short_channel_name(ch_name, tt_pol["youtube_channel_search_name"])
+    eff_kw = (keyword or "").strip() or extract_tiktok_search_keyword(plan, dna=dna)
+    thumb_style = ((dna.get("visual_and_editing_rules") or {}).get("thumbnail_style")) or {}
+    accent = str(thumb_style.get("accent_color") or "#FFD400").strip()
+    eff_cue = float(cue_sec) if cue_sec is not None else float(tt_pol["cue_duration_sec"])
+
+    return build_tiktok_funnel_video(
+        Path(src_mp4),
+        out_mp4=out_mp4,
+        search_channel_name=search_ch,
+        search_keyword=eff_kw,
+        market=market,
+        accent_color=accent,
+        cue_duration_sec=eff_cue,
+        overwrite=overwrite,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -789,6 +1304,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_sc.add_argument("--plan", required=True, help="Path to Long script_plan.json")
     p_sc.add_argument("--out-dir", default="")
     p_sc.add_argument("--force", action="store_true")
+
+    p_tt = sub.add_parser(
+        "build-tiktok-funnel",
+        help="Build short/final_tiktok_funnel.mp4 from clean short/final_short.mp4 with YouTube Search Cue overlay",
+    )
+    p_tt.add_argument("--channel", default="")
+    p_tt.add_argument("--episode-dir", required=True)
+    p_tt.add_argument("--plan", default="")
+    p_tt.add_argument("--short-mp4", default="")
+    p_tt.add_argument("--out", default="")
+    p_tt.add_argument("--keyword", default="")
+    p_tt.add_argument("--cue-sec", type=float, default=None)
+    p_tt.add_argument("--no-overwrite", action="store_true")
 
     return p
 
@@ -812,6 +1340,23 @@ def main() -> int:
     if args.command == "scaffold-short":
         out_d = Path(args.out_dir).resolve() if args.out_dir else None
         res = scaffold_companion_short_draft(Path(args.plan), out_dir=out_d, force=args.force)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "build-tiktok-funnel":
+        plan_obj: dict[str, Any] | None = None
+        if args.plan:
+            plan_obj = json.loads(Path(args.plan).resolve().read_text(encoding="utf-8"))
+        res = build_episode_tiktok_funnel(
+            Path(args.episode_dir),
+            channel_id=args.channel,
+            plan=plan_obj,
+            short_mp4=Path(args.short_mp4) if args.short_mp4 else None,
+            out_mp4=Path(args.out) if args.out else None,
+            keyword=args.keyword,
+            cue_sec=args.cue_sec,
+            overwrite=not args.no_overwrite,
+        )
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
 

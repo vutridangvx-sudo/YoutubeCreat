@@ -39,6 +39,27 @@ class TestMultiMarketVisualGrounding(unittest.TestCase):
         )
         self.assertGreaterEqual(rel["relevance_score"], 55.0)
 
+    def test_polish_korea_inflections_ground_to_korea_not_home_market(self) -> None:
+        ctx = "Dlaczego Korea Północna była bogatsza od Południowej"
+        geo_kp = shot_asset_hunter.resolve_beat_geography(
+            "W 1973 roku statystyczny mieszkaniec Korei Północnej był bogatszy.",
+            episode_context=ctx,
+            target_market="pl",
+        )
+        self.assertEqual(geo_kp, "kp")
+        geo_kr = shot_asset_hunter.resolve_beat_geography(
+            "Dziś, według szacunków Banku Korei, dochód na mieszkańca jest 28 razy niższy.",
+            episode_context=ctx,
+            target_market="pl",
+        )
+        self.assertEqual(geo_kr, "kr")
+        geo_ctx = shot_asset_hunter.resolve_beat_geography(
+            "Ten sam półwysep, ten sam język.",
+            episode_context=ctx,
+            target_market="pl",
+        )
+        self.assertEqual(geo_ctx, "kp")
+
     def test_japan_domestic_grounding_and_cjk_relevance(self) -> None:
         geo = shot_asset_hunter.resolve_beat_geography(
             "大卒の就職率は高い一方で、現場の技術者が深刻に不足しています。",

@@ -214,25 +214,58 @@ class TestCodebaseGardener(unittest.TestCase):
             self.assertFalse(res["opener_clean"], mkt)
             self.assertTrue(len(res["hard_errors"]) >= 1, mkt)
 
-        # Beg-for-subscribe outro detected on standard long_16x9, exempted on sleep channel
-        outro_plan = {
+        # Bell-begging spam detected on standard long_16x9, polite thank/comment/subscribe passes, sleep channel exempted
+        spam_plan = {
             "scenes": [
                 {"narration": "Con số 73% cho thấy rủi ro thực tế."},
-                {"narration": "Nie zapomnij zasubskrybować kanału i zostawić łapki!"},
+                {"narration": "Hãy bấm like share ấn chuông thông báo và cảm ơn bạn nhé!"},
             ]
         }
         std_res = comp.audit_hook_and_outro_slop(
-            outro_plan,
-            target_market="pl",
+            spam_plan,
+            target_market="vi",
             video_format="long_16x9",
-            archetype="map_motion_doc",
-            channel_id="mapa_ekonomii_pl",
+            archetype="editorial_commentary",
+            channel_id="goc_nhin_vu",
         )
         self.assertFalse(std_res["outro_clean"])
         self.assertEqual(len(std_res["warnings"]), 1)
 
+        polite_plan = {
+            "scenes": [
+                {"narration": "Con số 73% cho thấy rủi ro thực tế."},
+                {"narration": "Hãy để lại bình luận bên dưới và đăng ký kênh. Cảm ơn bạn đã theo dõi."},
+            ]
+        }
+        polite_res = comp.audit_hook_and_outro_slop(
+            polite_plan,
+            target_market="vi",
+            video_format="long_16x9",
+            archetype="editorial_commentary",
+            channel_id="goc_nhin_vu",
+        )
+        self.assertTrue(polite_res["outro_clean"])
+        self.assertTrue(polite_res["outro_has_cta"])
+        self.assertTrue(polite_res["passed"])
+
+        missing_cta_plan = {
+            "scenes": [
+                {"narration": "Con số 73% cho thấy rủi ro thực tế."},
+                {"narration": "Đó là toàn bộ cơ chế vận hành của thị trường này."},
+            ]
+        }
+        missing_res = comp.audit_hook_and_outro_slop(
+            missing_cta_plan,
+            target_market="vi",
+            video_format="long_16x9",
+            archetype="editorial_commentary",
+            channel_id="goc_nhin_vu",
+        )
+        self.assertFalse(missing_res["outro_has_cta"])
+        self.assertEqual(len(missing_res["warnings"]), 1)
+
         sleep_res = comp.audit_hook_and_outro_slop(
-            outro_plan,
+            spam_plan,
             target_market="pl",
             video_format="long_16x9",
             archetype="explainer_motion_2d",

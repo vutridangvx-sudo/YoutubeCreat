@@ -25,3 +25,69 @@ Hệ thống quản trị **Đa Kênh độc lập**, dự báo xu hướng / qu
    - Tự động gọi `D:\vndub\vndub\vndub.cmd speak --engine vieneu --style thoi-su --lufs -16`, chia phụ đề nhịp 4 từ/cụm chữ trắng viền đen chỉ tô vàng `#FFEA00` vào con số và từ khóa đắt giá, kèm thẻ luận điểm `CalloutCard` đánh số và watermark kênh.
 6. **`src/capcut_deployer.py` — Đẩy Dự Án 5 Lớp Kèm Keyframe Zoom Vào CapCut Desktop**
    - Xuất đồng thời bản nháp hoàn chỉnh (`main_video` có keyframe zoom mượt, `voiceover_vi`, `brand_tag`, `callouts`, `subtitles_vi`) vào thẳng CapCut Desktop.
+
+> **Lưu ý:** bảng kênh ở mục 1 là lịch sử. Danh sách kênh thực tế luôn đọc từ `config/channels/*.json`:
+> `uv run python src/studio_pipeline.py validate-configs` (hoặc `describe --channel <id>`).
+
+## 3. Đăng YouTube Đa Kênh: OAuth Riêng Từng Kênh, Hàng Chờ Duyệt & Lịch Đăng
+
+Mọi lệnh dưới đây là `uv run python src/youtube_publisher.py <lệnh>` (thêm `--json` để Claude đọc kết quả).
+
+### 3.1 Thêm kênh mới
+1. Tạo `config/channels/<channel_id>.json` (chép từ một kênh cùng thị trường rồi sửa `channel_id`, `channel_name`,
+   `brand_tag`, `target_market`, `language`, `content_pillars`...) và skill kênh mỏng `.agents/skills/<skill>/SKILL.md`.
+2. Kiểm tra: `uv run python src/studio_pipeline.py validate-configs --strict-exit`.
+3. Khóa kênh nội bộ với kênh YouTube thật: `bind-channel --channel <id> --yt-channel-id UC... --handle @...`.
+
+### 3.2 Xác thực OAuth (YouTube Data API v3) — mỗi kênh một token
+1. Google Cloud Console → bật **YouTube Data API v3** → tạo OAuth client loại *Desktop app* → tải JSON về
+   `config/youtube_oauth_client_secret.json` (đã nằm trong `.gitignore`).
+2. `oauth-login --channel <id>` → đăng nhập đúng tài khoản/brand account của kênh đó. Token lưu riêng ở
+   `data/oauth_upload_tokens/` (không commit) và mã `UC...` được khóa: token của kênh A không thể upload vào kênh B.
+3. `oauth-status` để xem kênh nào đã kết nối và có khớp `UC...` không.
+
+### 3.3 Hàng chờ duyệt (human-in-the-loop)
+- Bật bắt buộc duyệt cho **mọi kênh**: `review-policy --set-global on`; hoặc từng kênh trong JSON:
+  `"publish_policy": {"require_human_approval": true}` (giá trị riêng của kênh thắng cài đặt toàn cục).
+- `review-queue [--channel <id>] [--write-sheets]` → danh sách MP4 đã render chưa đăng kèm trạng thái
+  `pending / approved / stale / rejected / not_required`; `--write-sheets` ghi `review_sheet.md` cạnh mỗi
+  `script_plan.json` (tiêu đề, mô tả, tag, thumbnail, lịch, lỗi chặn) để đọc trước khi duyệt.
+- `approve --plan <script_plan.json> --reviewer <tên> [--title-index N] [--thumb-name ...] [--publish-at 2026-12-20T19:30 | --auto-slot]`
+- `reject --plan <script_plan.json> --note "lý do"` (bị từ chối thì luôn chặn upload, kể cả kênh không bắt buộc duyệt).
+- Bản duyệt gắn với **mã vân tay MP4 + digest metadata**: render lại hoặc sửa tiêu đề/mô tả/tag/thumbnail sau khi
+  duyệt → trạng thái `stale`, phải duyệt lại. `upload`, `auto-publish`, `batch-upload`, Publish Hub (`serve`) và
+  uploader trình duyệt đều đi qua cùng cổng này; `batch-upload` bỏ qua video chưa duyệt, `auto-publish` trả về
+  `awaiting_approval` thay vì upload.
+
+### 3.4 Lịch đăng theo kênh
+Mặc định dùng giờ vàng theo thị trường. Muốn lịch riêng, thêm vào JSON kênh (giờ địa phương của khán giả):
+
+```json
+"publish_policy": {
+  "schedule": {
+    "utc_offset": "+09:00",
+    "long":  {"times": ["19:30"], "weekdays": ["tue", "fri"]},
+    "short": {"times": ["12:00"]}
+  }
+}
+```
+
+`approve --auto-slot` / `auto-publish --privacy scheduled` chọn slot trống kế tiếp (cách slot đã hẹn ≥ `min_gap_hours`),
+lưu theo giờ VN và gửi lên YouTube dưới dạng `privacyStatus=private` + `publishAt` (UTC).
+`utc_offset` là độ lệch cố định — kênh châu Âu cần tự đổi `+01:00`/`+02:00` khi đổi giờ mùa hè.
+
+### 3.5 Đăng
+- Thử trước, không upload: `auto-publish --plan <...> --privacy scheduled --dry-run`.
+- Đăng thật: `upload --plan <...> --privacy scheduled --publish-at <...>` hoặc `batch-upload --channel <id>`.
+- Quota mặc định của YouTube Data API là 10.000 đơn vị/ngày cho **mỗi Google Cloud project** — mọi kênh dùng chung
+  một OAuth client là chia chung quota này, và `videos.insert` là lệnh tốn quota nhất (xem bảng chi phí hiện hành
+  trong tài liệu YouTube Data API). `batch-upload` tự dừng khi hết quota; phần còn lại giữ `ready` cho ngày sau.
+- Project OAuth chưa qua **audit của Google** thì video upload qua API bị khóa ở chế độ riêng tư; cần gửi
+  "YouTube API Services – Audit and Quota Extension Form" để video được công khai / hẹn giờ công khai.
+
+### 3.6 Dùng với Claude
+Skill [`youtube-channel-manager`](.agents/skills/youtube-channel-manager/SKILL.md) hướng dẫn Claude đọc tổng quan kênh,
+chạy 7 giai đoạn, rồi đưa video vào hàng chờ duyệt. Claude chỉ chạy `review-queue`, `--dry-run` và soạn `review_sheet.md`;
+`approve` và upload thật chỉ khi bạn đồng ý rõ trong phiên.
+
+Test (không gọi API thật): `uv run python -m unittest discover -s tests`.

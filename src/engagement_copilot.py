@@ -37,7 +37,7 @@ import time
 import urllib.request
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 SRC_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SRC_DIR.parent
@@ -324,6 +324,10 @@ def compute_batch_schedule_queue(
     """
     now = now_dt or dt.datetime.now()
     min_start = now + dt.timedelta(hours=2)
+    profile_path = CONFIG_CHANNELS_DIR / f"{channel_id}.json"
+    weekly = {}
+    if profile_path.is_file():
+        weekly = json.loads(profile_path.read_text(encoding="utf-8-sig")).get("growth_review", {}).get("weekly", {})
 
     # Sort ready lists so Fast-Track / Hot episodes ALWAYS jump ahead of evergreen backlog
     sorted_longs = sorted(
@@ -378,6 +382,9 @@ def compute_batch_schedule_queue(
         st_key = "long" if is_long else "short"
         is_fast, prio_score, fast_reason = _read_episode_priority(ep)
         spec = _golden_hour_spec(channel_id, market, is_long=is_long)
+        if weekly.get(st_key):
+            spec = dict(spec, preferred_weekdays=weekly[st_key], cadence_days=1,
+                        market_tz_note=spec["market_tz_note"].split(" (")[0])
         cadence_step = max(1, int(spec.get("cadence_days") or 1))
 
         # Fast-track hot videos start searching right from TODAY (`now.date()`), preempting evergreen queue!
@@ -1492,7 +1499,18 @@ def decide_autonomous_production(
         "HIGH_LOW_RUNWAY": 2,
         "MEDIUM_INCUBATING_LOW": 3,
     }
-    decisions.sort(key=lambda d: prio_rank.get(d["urgency"], 9))
+    from growth_review import feedback
+    for decision in decisions:
+        cid = decision["channel_id"]
+        brief = feedback(cid, configs.get(cid, {}))
+        if brief:
+            decision["growth_review"] = brief
+            if decision["decision_type"] == "REPLENISH_INVENTORY":
+                previous = decision["recommended_pillar"]
+                decision["recommended_pillar"] = brief["pillar"]
+                decision["reason"] = decision["reason"].replace(f"`{previous}`", f"`{brief['pillar']}`")
+    decisions.sort(key=lambda d: (prio_rank.get(d["urgency"], 9),
+                                  configs.get(d["channel_id"], {}).get("growth_review", {}).get("priority", 99)))
 
     return {
         "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
@@ -1882,6 +1900,8 @@ def run_full_api_autopilot(
                 try:
                     tok, tok_info = get_valid_upload_token(cid)
                 except Exception:
+                    if ch not in non_oauth_active_channels:
+                        non_oauth_active_channels.append(ch)
                     continue
                 pub_rows = con.execute(
                     "SELECT episode_key, youtube_video_id FROM episode_publications WHERE channel_id = ? AND youtube_video_id != ''",
@@ -1949,15 +1969,15 @@ def run_full_api_autopilot(
                         except Exception:
                             continue
 
-            # Zero-API yt-dlp comment sync for non-OAuth active channels
+            # Zero-API yt-dlp comment sync for non-OAuth (or expired-OAuth) active channels
             for ch in non_oauth_active_channels:
                 cid = ch["channel_id"]
                 c_lang = ch_langs.get(cid, "vi")
                 pub_rows = con.execute(
-                    "SELECT episode_key, youtube_video_id FROM episode_publications WHERE channel_id = ? AND youtube_video_id != ''",
+                    "SELECT episode_key, youtube_video_id FROM episode_publications WHERE channel_id = ? AND publish_status = 'published' AND youtube_video_id != '' ORDER BY updated_at DESC",
                     (cid,),
                 ).fetchall()
-                for pr in pub_rows[:5]:
+                for pr in pub_rows[:20]:
                     try:
                         sync_video_comments_ytdlp(
                             con,
@@ -2059,14 +2079,16 @@ def run_full_autopilot_cycle(
     cdp_url: str = "",
     dry_run: bool = False,
     skip_reconcile: bool = False,
+    skip_ctr_refresh: bool = False,
     db_path: Path | None = None,
 ) -> dict[str, Any]:
     """
     End-to-End 1-Command Closed-Loop Studio Orchestrator (`full-cycle`):
       1. Reconciles live YouTube status (`reconcile-live`).
       2. Runs 2-Tier Autopilot (`run_full_api_autopilot`: OAuth API + Playwright CDP fallback + yt-dlp comment sync + idea promotion + replies).
-      3. Evaluates production replenishment / hot-topic fast-track queue (`decide-production`) and saves `data/autopilot_production_queue.json`.
-      4. Syncs Notion/local studio snapshot (`sync_studio_status.py`) if available.
+      3. Runs 48-72h Post-Publish CTR Title A/B Refresh (`ctr_title_refresher.run_ctr_title_refresh_cycle`).
+      4. Evaluates production replenishment / hot-topic fast-track queue (`decide-production`) and saves `data/autopilot_production_queue.json`.
+      5. Syncs Notion/local studio snapshot (`sync_studio_status.py`) if available.
     """
     reconcile_res: dict[str, Any] = {"skipped": True}
     if not skip_reconcile:
@@ -2090,6 +2112,21 @@ def run_full_autopilot_cycle(
         cdp_url=cdp_url,
         db_path=db_path,
     )
+
+    ctr_refresh_res: dict[str, Any] = {"skipped": True}
+    if not skip_ctr_refresh:
+        try:
+            from ctr_title_refresher import run_ctr_title_refresh_cycle
+
+            ctr_refresh_res = run_ctr_title_refresh_cycle(
+                channel_filter=channel_filter,
+                enable_cdp_fallback=enable_cdp_fallback,
+                cdp_url=cdp_url,
+                dry_run=dry_run,
+                db_path=db_path,
+            )
+        except Exception as exc:
+            ctr_refresh_res = {"ok": False, "error": str(exc)}
 
     prod_decisions = decide_autonomous_production(
         channel_filter=channel_filter,
@@ -2123,6 +2160,18 @@ def run_full_autopilot_cycle(
         "dry_run": dry_run,
         "reconcile": reconcile_res,
         "autopilot": autopilot_res,
+        "ctr_refresh": {
+            "skipped": bool(ctr_refresh_res.get("skipped", False)),
+            "ok": bool(ctr_refresh_res.get("ok", True)),
+            "videos_scanned": ctr_refresh_res.get("videos_scanned", 0),
+            "rotated_count": ctr_refresh_res.get("rotated_count", 0),
+            "reverted_count": ctr_refresh_res.get("reverted_count", 0),
+            "awaiting_auth_count": ctr_refresh_res.get("awaiting_auth_count", 0),
+            "rotated_videos": ctr_refresh_res.get("rotated_videos", []),
+            "reverted_videos": ctr_refresh_res.get("reverted_videos", []),
+            "awaiting_auth_videos": ctr_refresh_res.get("awaiting_auth_videos", []),
+            "errors": ctr_refresh_res.get("errors", []),
+        },
         "production_queue": {
             "decisions_count": prod_decisions.get("decisions_count", 0),
             "top_recommended_action": prod_decisions.get("top_recommended_action"),
@@ -2273,6 +2322,10 @@ def _probe_youtube_video_live(video_id: str, *, ytdlp_exe: str, timeout_sec: int
         return {"video_id": vid, "live_state": "private_or_scheduled", "detail": err_msg[:180]}
     if (
         "removed by the uploader" in low
+        or "removed for violating" in low
+        or "has been removed" in low
+        or "account associated with this video has been terminated" in low
+        or "rejected by youtube" in low
         or "video unavailable" in low
         or "is no longer available" in low
         or "isn't available anymore" in low
@@ -2518,13 +2571,57 @@ def quick_counts_for_hook() -> dict[str, Any]:
     }
 
 
+def _normalize_hook_workspace_path(raw: str) -> str:
+    txt = str(raw or "").strip()
+    if not txt:
+        return ""
+    if txt.lower().startswith("file://"):
+        txt = unquote(txt[7:])
+        if len(txt) >= 3 and txt[0] == "/" and txt[2] == ":":
+            txt = txt[1:]
+    try:
+        return os.path.normcase(os.path.abspath(txt)).rstrip("\\/")
+    except Exception:
+        return os.path.normcase(txt).rstrip("\\/")
+
+
+def _is_pipeline_workspace_payload(payload: dict[str, Any], root_dir: Path = ROOT_DIR) -> bool:
+    """Return True if hook payload targets `root_dir` (or carries no workspace metadata, e.g. CLI/tests)."""
+    raw_candidates: list[str] = []
+    for key in ("workspacePaths", "workspace_paths", "workspaceUris"):
+        val = payload.get(key)
+        if isinstance(val, list):
+            raw_candidates.extend(str(x) for x in val if str(x or "").strip())
+    cwd_val = payload.get("cwd")
+    if isinstance(cwd_val, str) and cwd_val.strip():
+        raw_candidates.append(cwd_val)
+
+    if not raw_candidates:
+        return True
+
+    root_norm = os.path.normcase(os.path.abspath(str(root_dir))).rstrip("\\/")
+    for raw in raw_candidates:
+        cand = _normalize_hook_workspace_path(raw)
+        if not cand:
+            continue
+        if cand == root_norm or cand.startswith(root_norm + os.sep):
+            return True
+    return False
+
+
 def run_hook_session_start(*, cooldown_hours: float = 4.0, force: bool = False) -> int:
     """Antigravity `SessionStart` hook tailored for irregular operator hours & `Scheduled` publishing."""
     try:
         raw_in = sys.stdin.read()
         payload = json.loads(raw_in) if raw_in.strip() else {}
+        if not isinstance(payload, dict):
+            payload = {}
     except Exception:
         payload = {}
+
+    if not _is_pipeline_workspace_payload(payload):
+        print("{}")
+        return 0
 
     last_input = str(payload.get("lastUserInput") or "")
     if "engagement_copilot.py" in last_input:
@@ -2625,7 +2722,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ap.add_argument("--cdp-url", default="", help="Optional running Chrome/Brave remote debugging URL")
     p_ap.add_argument("--dry-run", action="store_true")
 
-    p_fc = sub.add_parser("full-cycle", help="1-Command Closed-Loop: reconcile-live -> 2-Tier autopilot -> decide-production -> sync")
+    p_fc = sub.add_parser("full-cycle", help="1-Command Closed-Loop: reconcile-live -> 2-Tier autopilot -> 48-72h CTR refresh -> decide-production -> sync")
     p_fc.add_argument("--channel", default="")
     p_fc.add_argument("--target-runway", type=int, default=3)
     p_fc.add_argument("--max-uploads-per-day", type=int, default=3)
@@ -2635,8 +2732,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_fc.add_argument("--no-cdp-fallback", action="store_true")
     p_fc.add_argument("--cdp-url", default="")
     p_fc.add_argument("--skip-reconcile", action="store_true")
+    p_fc.add_argument("--skip-ctr-refresh", action="store_true")
     p_fc.add_argument("--dry-run", action="store_true")
     p_fc.add_argument("--json", action="store_true")
+
+    p_ctr = sub.add_parser("ctr-refresh", help="48-72h Post-Publish CTR & Packaging A/B Title Rotation (API + CDP)")
+    p_ctr.add_argument("--channel", default="")
+    p_ctr.add_argument("--min-age-hours", type=float, default=48.0)
+    p_ctr.add_argument("--max-age-hours", type=float, default=336.0)
+    p_ctr.add_argument("--cooldown-hours", type=float, default=72.0)
+    p_ctr.add_argument("--min-impressions", type=int, default=250)
+    p_ctr.add_argument("--target-ctr", type=float, default=3.8)
+    p_ctr.add_argument("--min-avg-view-pct", type=float, default=28.0)
+    p_ctr.add_argument("--max-rotations", type=int, default=2)
+    p_ctr.add_argument("--max-updates", type=int, default=4)
+    p_ctr.add_argument("--no-velocity-fallback", action="store_true")
+    p_ctr.add_argument("--no-auto-revert", action="store_true")
+    p_ctr.add_argument("--no-cdp-fallback", action="store_true")
+    p_ctr.add_argument("--probe-studio-cdp", action="store_true")
+    p_ctr.add_argument("--cdp-url", default="")
+    p_ctr.add_argument("--dry-run", action="store_true")
+    p_ctr.add_argument("--json", action="store_true")
 
     p_dp = sub.add_parser("decide-production", help="Detect depleted inventory or breakout hot topics that need autonomous scripting & fast-track")
     p_dp.add_argument("--channel", default="")
@@ -2773,6 +2889,30 @@ def main() -> int:
             cdp_url=args.cdp_url,
             dry_run=args.dry_run,
             skip_reconcile=args.skip_reconcile,
+            skip_ctr_refresh=args.skip_ctr_refresh,
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("ok") else 1
+
+    if args.cmd == "ctr-refresh":
+        from ctr_title_refresher import run_ctr_title_refresh_cycle
+
+        res = run_ctr_title_refresh_cycle(
+            channel_filter=args.channel,
+            min_age_hours=args.min_age_hours,
+            max_age_hours=args.max_age_hours,
+            cooldown_hours=args.cooldown_hours,
+            min_impressions=args.min_impressions,
+            default_target_ctr_pct=args.target_ctr,
+            min_avg_view_pct=args.min_avg_view_pct,
+            max_rotations_per_video=args.max_rotations,
+            max_updates_per_run=args.max_updates,
+            allow_velocity_fallback=not args.no_velocity_fallback,
+            auto_revert_worse=not args.no_auto_revert,
+            enable_cdp_fallback=not args.no_cdp_fallback,
+            probe_studio_cdp_analytics=args.probe_studio_cdp,
+            cdp_url=args.cdp_url,
+            dry_run=args.dry_run,
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res.get("ok") else 1

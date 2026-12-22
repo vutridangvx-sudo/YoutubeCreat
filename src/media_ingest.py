@@ -17,11 +17,68 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
+import httpx
 import yt_dlp
 from rich.console import Console
 
 console = Console()
+
+DIRECT_MEDIA_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".ogv", ".ogg", ".mpg", ".mpeg", ".m4v"}
+DIRECT_MEDIA_HOSTS = (
+    "upload.wikimedia.org",
+    "archive.org",
+    "images-assets.nasa.gov",
+    "videos.pexels.com",
+    "cdn.pixabay.com",
+)
+DIRECT_HTTP_HEADERS = {
+    "User-Agent": "SocialVideoPipeline/2.0 (https://github.com/local/social-video-pipeline; contact@local.invalid)"
+}
+
+
+def is_direct_http_media_url(url_or_path: str) -> bool:
+    s = (url_or_path or "").strip()
+    if not s.lower().startswith(("http://", "https://")):
+        return False
+    parsed = urlparse(s)
+    host = (parsed.netloc or "").lower()
+    ext = Path(parsed.path).suffix.lower()
+    if ext in DIRECT_MEDIA_EXTS:
+        return True
+    if any(h in host for h in DIRECT_MEDIA_HOSTS) and "/watch" not in parsed.path.lower():
+        return True
+    return False
+
+
+def download_direct_http_video(url: str, dest_dir: Path, max_bytes: int = 350_000_000) -> Path:
+    parsed = urlparse(url)
+    ext = Path(parsed.path).suffix.lower()
+    if ext not in DIRECT_MEDIA_EXTS:
+        ext = ".mp4"
+    out_file = dest_dir / f"raw_dl{ext}"
+    out_file.unlink(missing_ok=True)
+    total = 0
+    with httpx.stream("GET", url, headers=DIRECT_HTTP_HEADERS, follow_redirects=True, timeout=90.0) as resp:
+        resp.raise_for_status()
+        ctype = (resp.headers.get("content-type") or "").lower()
+        if "text/html" in ctype:
+            raise ValueError(f"Direct HTTP URL trả về HTML thay vì file video ({ctype}): {url}")
+        with out_file.open("wb") as fh:
+            for chunk in resp.iter_bytes(chunk_size=262_144):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    fh.close()
+                    out_file.unlink(missing_ok=True)
+                    raise ValueError(f"Video vượt giới hạn dung lượng an toàn ({total} > {max_bytes} bytes): {url}")
+                fh.write(chunk)
+    if total < 8192:
+        out_file.unlink(missing_ok=True)
+        raise ValueError(f"File video tải về quá nhỏ hoặc rỗng ({total} bytes): {url}")
+    return out_file
 
 
 def probe_media(video_path: Path) -> dict[str, Any]:
@@ -102,7 +159,17 @@ def extract_keyframes(video_path: Path, duration: float, frames_dir: Path, count
     return extracted
 
 
-def ingest_video(url_or_path: str, run_dir: Path, slot: str = "source", *, index_shots: bool = False) -> dict[str, Any]:
+def ingest_video(
+    url_or_path: str,
+    run_dir: Path,
+    slot: str = "source",
+    *,
+    index_shots: bool = False,
+    title: str = "",
+    uploader: str = "",
+    license_name: str = "",
+    credit_line: str = "",
+) -> dict[str, Any]:
     from channel_manager import extract_canonical_source_id, get_conn
     from project_isolation import (
         RUNS_DIR,
@@ -167,10 +234,32 @@ def ingest_video(url_or_path: str, run_dir: Path, slot: str = "source", *, index
         meta_summary = {
             "source_type": "local",
             "original_url": str(local_candidate.resolve()),
-            "title": local_candidate.stem,
+            "title": title.strip() or local_candidate.stem,
             "description": "",
-            "uploader": "local",
+            "uploader": uploader.strip() or "local",
+            **({"license": license_name.strip()} if license_name.strip() else {}),
+            **({"credit_line": credit_line.strip()} if credit_line.strip() else {}),
         }
+    elif is_direct_http_media_url(url_or_path):
+        for stale in src_dir.glob("raw_dl.*"):
+            stale.unlink(missing_ok=True)
+        dl_file = download_direct_http_video(url_or_path, src_dir)
+        parsed_u = urlparse(url_or_path)
+        inferred_title = title.strip() or Path(parsed_u.path).stem or clean_slot
+        inferred_uploader = uploader.strip() or parsed_u.netloc or "open_archive"
+        meta_summary = {
+            "source_type": "remote",
+            "source_id": extract_canonical_source_id(url_or_path),
+            "original_url": url_or_path,
+            "title": inferred_title,
+            "description": credit_line.strip(),
+            "uploader": inferred_uploader,
+            "view_count": 0,
+            "like_count": 0,
+            "license": license_name.strip() or "Creative Commons / Public Domain",
+            **({"credit_line": credit_line.strip()} if credit_line.strip() else {}),
+        }
+        vids = [dl_file]
     else:
         is_short_src = "/shorts/" in url_or_path.lower()
         fmt_selector = (
@@ -192,6 +281,7 @@ def ingest_video(url_or_path: str, run_dir: Path, slot: str = "source", *, index
             )
         )
         ydl_opts = {
+            "js_runtimes": {"node": {}, "deno": {}},
             "format": fmt_selector,
             "format_sort": ["res:1920" if is_short_src else "res:1080", "vcodec:h264,vp9"],
             "concurrent_fragment_downloads": 8,
@@ -218,6 +308,7 @@ def ingest_video(url_or_path: str, run_dir: Path, slot: str = "source", *, index
 
         # Best-effort subtitle fetch (never blocks video ingestion if rate-limited)
         sub_opts = {
+            "js_runtimes": {"node": {}, "deno": {}},
             "skip_download": True,
             "outtmpl": str(src_dir / "raw_video.%(ext)s"),
             "writesubtitles": True,
@@ -237,8 +328,9 @@ def ingest_video(url_or_path: str, run_dir: Path, slot: str = "source", *, index
         vids = [
             p
             for p in src_dir.glob("raw_dl.*")
-            if p.suffix.lower() in {".mp4", ".mkv", ".webm", ".mov"}
+            if p.suffix.lower() in DIRECT_MEDIA_EXTS
         ]
+    if not local_candidate.is_file():
         if not vids:
             raise FileNotFoundError(f"Failed to download video from {url_or_path}")
         dl_vid = vids[0]
@@ -372,10 +464,23 @@ def main() -> None:
     parser.add_argument("--input", required=True, help="Video URL (YouTube/TikTok/Douyin/...) or local file")
     parser.add_argument("--run-dir", required=True, help="Run workspace directory (e.g. runs/20261124_demo)")
     parser.add_argument("--slot", default="source", help="Subfolder slot name (e.g. source_1, source_2 for multi-source B-roll)")
+    parser.add_argument("--title", default="", help="Optional media title for attribution/manifest")
+    parser.add_argument("--uploader", default="", help="Optional creator/provider name")
+    parser.add_argument("--license", default="", help="Optional license string (e.g. CC BY-SA 4.0, Public Domain)")
+    parser.add_argument("--credit", default="", help="Optional attribution credit line")
     parser.add_argument("--index-shots", action="store_true", help="Also run SigLIP 2 ONNX shot indexing for semantic B-roll matching")
     args = parser.parse_args()
 
-    ingest_video(args.input, Path(args.run_dir), slot=args.slot, index_shots=bool(args.index_shots))
+    ingest_video(
+        args.input,
+        Path(args.run_dir),
+        slot=args.slot,
+        index_shots=bool(args.index_shots),
+        title=args.title,
+        uploader=args.uploader,
+        license_name=args.license,
+        credit_line=args.credit,
+    )
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ description = "Add your description here"
 requires-python = ">=3.12"
 dependencies = [
     "auto-editor>=31.11.0",
+    "crawl4ai>=0.9.6",
     "edge-tts>=7.3.1",
     "faster-whisper>=1.2.1",
     "feedparser>=6.0.14",
@@ -14,7 +15,8 @@ dependencies = [
     "playwright>=1.65.2",
     "rich>=15.0.0",
     "scenedetect[opencv-headless]>=0.7.3",
-    "yt-dlp>=2026.10.26",
+    "yt-dlp>=2026.12.12",
+    "yt-dlp-ejs>=0.9.0",
 ]
 
 [project.scripts]

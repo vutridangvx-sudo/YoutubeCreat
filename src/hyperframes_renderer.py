@@ -57,6 +57,10 @@ BUILTIN_TEMPLATES = frozenset(
         "editorial_motion_story",
         "evidence_loupe_overlay",
         "sync_playhead_overlay",
+        "hatsumei_archival_story",
+        "hatsumei_era_card",
+        "hatsumei_short_punch",
+        "material_cutaway",
     }
 )
 

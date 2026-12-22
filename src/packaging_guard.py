@@ -53,7 +53,8 @@ CURIOSITY_SIGNALS_RE = re.compile(
     r"\bwhy\b|\btrap\b|\bparadox\b|\bcurse\b|\bsecret\b|\bcollapse\b|\bhidden\b|\btruth\b|"
     r"\bdlaczego\b|\bpułapk\w*\b|\bparadoks\w*\b|\bupad\w*\b|\bsekret\w*\b|\bprawd\w*\b|\bklątw\w*\b|\bciemna strona\b|"
     r"\bkenapa\b|\bmengapa\b|\bjebakan\b|\brahasia\b|\bruntuh\b|\bfakta\b|"
-    r"なぜ|理由|罠|呪い|崩壊|真実|逆転|裏側|秘密|大赤字|破綻|消えた|誤算)",
+    r"なぜ|理由|罠|呪い|崩壊|真実|逆転|裏側|秘密|大赤字|破綻|消えた|誤算|"
+    r"왜|이유|함정|역설|반전|비밀|진실|착각|법칙|심리)",
     flags=re.IGNORECASE | re.UNICODE,
 )
 
@@ -262,6 +263,20 @@ def audit_packaging(
         )
         score -= 8
 
+    right_ov = thumb_cfg.get("right_overlay") if isinstance(thumb_cfg.get("right_overlay"), dict) else {}
+    ro_mode = str(right_ov.get("mode") or "").strip().lower()
+    if ro_mode in ("crash_arrow", "vertical_banner_crash") or re.search(
+        r"(?:stock\s+crash\s+arrow|zigzag\s+red\s+arrow|downward\s+red\s+arrow\s+on\s+glass)",
+        bg_brief_low,
+    ):
+        warnings.append(
+            f"{prefix}Thumbnail dùng mũi tên chứng khoán đỏ gấp khúc (`right_overlay.mode='{ro_mode or 'crash_arrow'}'`) — mô-típ stock tài chính đại trà làm chai lì thị giác (CTR thực tế chỉ ~1,0% trên ep01 Credit Suisse)."
+        )
+        suggestions.append(
+            "Bỏ `crash_arrow`; thay bằng ảnh chụp bối cảnh đời thực tràn khung (tiền mặt/hóa đơn/cửa hàng thật như ep08 đạt 4,1% CTR) hoặc con dấu biên tập cụ thể."
+        )
+        score -= 12
+
     bg_aspect_issue = ""
     raw_bg_path = str(thumb_cfg.get("bg_image_path") or "").strip()
     if raw_bg_path:
@@ -295,6 +310,26 @@ def audit_packaging(
                         f"{prefix}Thumbnail 16:9 đang trỏ vào ảnh dọc (`{cand_bg.name}` {bw}x{bh}) — dễ cắt mất đầu/chân chủ thể."
                     )
                     score -= 14
+                elif is_long and str(plan.get("channel_id") or "").strip().lower() not in (
+                    "kosmos_nauka_pl",
+                    "kosmos_wissen_de",
+                ):
+                    import numpy as np
+
+                    with Image.open(cand_bg) as _bim_rgb:
+                        _small = _bim_rgb.convert("RGB").resize((160, 90))
+                        _arr = np.asarray(_small, dtype=np.float32)
+                        _left_luma = float(_arr[:, :64, :].mean())
+                        _left_std = float(_arr[:, :64, :].std())
+                    if _left_luma < 13.5 and _left_std < 16.0:
+                        bg_aspect_issue = f"pitch_black_left_void:{_left_luma:.1f}"
+                        warnings.append(
+                            f"{prefix}Ảnh nền Thumbnail 16:9 (`{cand_bg.name}`) bị đen đặc 40% nửa trái (luma={_left_luma:.1f}) — chìm nghỉm trên giao diện YouTube Dark Mode."
+                        )
+                        suggestions.append(
+                            "Dùng ảnh bối cảnh đời thực sáng rõ tràn toàn khung (full-bleed candid scene như ep08) và để lớp scrim tự nhiên của `thumbnail_builder.py` đỡ chữ."
+                        )
+                        score -= 8
             except Exception:
                 pass
 
@@ -424,6 +459,7 @@ def audit_packaging(
         "goc_nhin_vu": "vi_vivid_impact",
         "hokai_keizai_jp": "ja_jouhou_bold",
         "map_keizai_jp": "ja_jouhou_bold",
+        "otonano_tomoshibi_jp": "ja_roudoku_senior",
         "mapa_ekonomii_pl": "pl_sticky_map",
         "rozsadny_portfel_pl": "pl_yellow_bar",
         "kosmos_nauka_pl": "cosmic_awe_top",

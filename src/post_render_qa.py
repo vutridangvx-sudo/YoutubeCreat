@@ -21,6 +21,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from rust_render_bridge import run_rust_perceptual_audit
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 FONTS_DIR = ROOT_DIR / "assets" / "fonts"
 
@@ -184,6 +186,7 @@ def run_post_render_qa(
     max_black_sec: float = 0.25,
     max_dur_diff_sec: float = 0.60,
     render_sheet: bool = True,
+    enable_perceptual_audit: bool = True,
 ) -> dict[str, Any]:
     """
     Runs empirical FFmpeg QA (`blackdetect`, `freezedetect`, A/V duration diff) and saves
@@ -208,6 +211,10 @@ def run_post_render_qa(
     if render_sheet:
         sheet_path = _build_qa_preview_sheet(v_path, v_dur, out_d / "qa_preview_sheet.jpg", n_frames=12)
 
+    perceptual_audit: dict[str, Any] | None = None
+    if enable_perceptual_audit and v_dur > 0.2:
+        perceptual_audit = run_rust_perceptual_audit(v_path, audio_path, max_samples=16)
+
     violations: list[str] = []
     if v_dur <= 0.2:
         violations.append(f"Video đầu ra rỗng hoặc không đọc được thời lượng ({v_dur:.2f}s).")
@@ -223,6 +230,9 @@ def run_post_render_qa(
         violations.append(
             f"Phát hiện {len(freeze_events)} đoạn đứng hình >= {max_freeze_sec:.1f}s (ví dụ {freeze_events[0]['start']}s–{freeze_events[0]['end']}s)."
         )
+    if perceptual_audit and not perceptual_audit.get("passed", True):
+        for pv in perceptual_audit.get("violations") or []:
+            violations.append(f"[Perceptual QA] {pv}")
 
     report = {
         "passed": len(violations) == 0,
@@ -237,6 +247,8 @@ def run_post_render_qa(
         "freeze_gt_limit_count": len(freeze_events),
         "freeze_limit_sec": float(max_freeze_sec),
         "freeze_events": freeze_events,
+        "broadcast_score": float(perceptual_audit.get("broadcast_score", 100.0)) if perceptual_audit else 100.0,
+        "perceptual_audit": perceptual_audit or {},
         "qa_preview_sheet": str(sheet_path.resolve()) if sheet_path else "",
         "violations": violations,
     }

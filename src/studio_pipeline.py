@@ -211,6 +211,24 @@ def validate_all_configs(check_skills: bool = True) -> dict[str, Any]:
                     ch_errors.append(f"companion_kit.short_platforms không hợp lệ ({sp_list})")
                 if not isinstance(ck.get("related_video_funnel"), bool):
                     ch_errors.append("companion_kit.related_video_funnel phải là boolean")
+                tt_cfg = ck.get("tiktok_funnel")
+                if tt_cfg is not None:
+                    if not isinstance(tt_cfg, dict):
+                        ch_errors.append("companion_kit.tiktok_funnel phải là object")
+                    else:
+                        if not isinstance(tt_cfg.get("enabled"), bool):
+                            ch_errors.append("companion_kit.tiktok_funnel.enabled phải là boolean")
+                        if tt_cfg.get("enabled") and not str(tt_cfg.get("youtube_channel_search_name") or "").strip():
+                            ch_errors.append("companion_kit.tiktok_funnel.youtube_channel_search_name không được trống khi enabled=true")
+                        dh = tt_cfg.get("delay_hours_after_long")
+                        if dh is not None and (not isinstance(dh, list) or len(dh) != 2 or any(not isinstance(v, (int, float)) or v < 0 for v in dh)):
+                            ch_errors.append("companion_kit.tiktok_funnel.delay_hours_after_long phải là mảng 2 số >= 0")
+                        pct = tt_cfg.get("audience_region_check_pct")
+                        if pct is not None and (not isinstance(pct, (int, float)) or not (0 < pct <= 100)):
+                            ch_errors.append("companion_kit.tiktok_funnel.audience_region_check_pct phải trong khoảng (0, 100]")
+                        cue_s = tt_cfg.get("cue_duration_sec")
+                        if cue_s is not None and (not isinstance(cue_s, (int, float)) or not (1.0 <= cue_s <= 10.0)):
+                            ch_errors.append("companion_kit.tiktok_funnel.cue_duration_sec phải trong khoảng [1.0, 10.0]")
             skill_slug = str(pp.get("channel_skill") or "").strip()
             if pp.get("status") == "active" and not skill_slug:
                 ch_errors.append("Kênh active bắt buộc khai báo pipeline_profile.channel_skill")
@@ -601,8 +619,37 @@ def cmd_gate_draft(args: argparse.Namespace) -> int:
     if args.plan and Path(args.plan).is_file():
         _run_cmd([py, str(SRC_DIR / "packaging_guard.py"), "--plan", args.plan])
 
+    from fiction_guard import is_original_fiction
+
     autopilot = bool(getattr(args, "autopilot", False))
-    if gate == "two_stage_human":
+    if is_original_fiction(None, dna):
+        run_p = Path(args.run_dir).resolve()
+        pkg_p = run_p / "story_package.json"
+        if not pkg_p.is_file():
+            raise RuntimeError(f"[studio_pipeline gate-draft] Thiếu story_package.json trong {run_p}")
+        _run_cmd(
+            [
+                py,
+                str(SRC_DIR / "story_package_adapter.py"),
+                "--package",
+                str(pkg_p),
+                "--channel",
+                args.channel,
+                "--strict-exit",
+            ]
+        )
+        plan_cand = Path(args.plan) if (args.plan and Path(args.plan).is_file()) else (run_p / "script_plan.json")
+        if plan_cand.is_file() and not args.plan:
+            _run_cmd([py, str(SRC_DIR / "packaging_guard.py"), "--plan", str(plan_cand)])
+        if autopilot:
+            console.print(
+                "[bold green]✓ Autopilot AI Gate PASSED (original_fiction story-adapt + packaging + script_review PASSED)![/bold green]"
+            )
+        else:
+            console.print(
+                "[yellow]⏸ Bản thảo original_fiction đã qua story-adapt + script_review — sẵn sàng sinh ảnh theo image_brief.md![/yellow]"
+            )
+    elif gate == "two_stage_human":
         _run_cmd(
             [
                 py,
@@ -702,22 +749,43 @@ def cmd_hunt(args: argparse.Namespace) -> int:
     ]
     if args.cc_only:
         hunt_cmd.append("--cc-only")
+    no_yt = bool(getattr(args, "no_youtube", False))
+    if no_yt:
+        hunt_cmd.append("--no-youtube")
     _run_cmd(hunt_cmd)
 
-    _run_cmd(
-        [
-            py,
-            str(SRC_DIR / "trend_forecaster.py"),
-            "--channel",
-            args.channel,
-            "hunt-scenes",
-            "--plan",
-            args.plan,
-            "--per-scene",
-            str(args.per_shot),
-            "--out",
-            str(scene_broll),
-        ]
+    shot_rep = json.loads(shot_cands.read_text(encoding="utf-8")) if shot_cands.is_file() else {}
+    yt_still_active = bool((shot_rep.get("providers_active") or {}).get("youtube_ytdlp", True)) and not no_yt
+
+    existing_scene_broll: dict[str, Any] | None = None
+    if yt_still_active:
+        _run_cmd(
+            [
+                py,
+                str(SRC_DIR / "trend_forecaster.py"),
+                "--channel",
+                args.channel,
+                "hunt-scenes",
+                "--plan",
+                args.plan,
+                "--per-scene",
+                str(args.per_shot),
+                "--out",
+                str(scene_broll),
+            ]
+        )
+        if scene_broll.is_file():
+            existing_scene_broll = json.loads(scene_broll.read_text(encoding="utf-8"))
+    else:
+        console.print("[cyan]⚡ Bỏ qua trend_forecaster.py hunt-scenes (chế độ Direct-HTTP / YouTube Circuit-Breaker) — tổng hợp ứng viên trực tiếp từ shot_candidates.json.[/cyan]")
+
+    from shot_asset_hunter import build_scene_candidates_from_shot_report
+
+    build_scene_candidates_from_shot_report(
+        shot_rep,
+        Path(args.plan),
+        existing_scene_broll=existing_scene_broll,
+        out_path=scene_broll,
     )
 
     audit_cmd = [
@@ -734,6 +802,9 @@ def cmd_hunt(args: argparse.Namespace) -> int:
     if args.strict_license:
         audit_cmd.append("--strict-license")
     _run_cmd(audit_cmd)
+    if getattr(args, "collect_open_video", False):
+        return subprocess.run([py, str(SRC_DIR / "open_video_fallback.py"),
+                               "--episode", str(out_dir), "--download"], cwd=str(ROOT_DIR)).returncode
     console.print(f"[green]✓ Săn nguồn xong. Bước tiếp: media_ingest.py vào <episode_root>\\sources\\ rồi soi 100% contact_sheet*.jpg bằng read_file.[/green]")
     return 0
 
@@ -964,6 +1035,49 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
         cmd.extend(["--cdp-url", args.cdp_url])
     if args.skip_reconcile:
         cmd.append("--skip-reconcile")
+    if getattr(args, "skip_ctr_refresh", False):
+        cmd.append("--skip-ctr-refresh")
+    if args.dry_run:
+        cmd.append("--dry-run")
+    if args.json:
+        cmd.append("--json")
+    return _run_cmd(cmd)
+
+
+def cmd_ctr_refresh(args: argparse.Namespace) -> int:
+    py = _venv_python()
+    cmd = [
+        py,
+        str(SRC_DIR / "ctr_title_refresher.py"),
+        "--min-age-hours",
+        str(args.min_age_hours),
+        "--max-age-hours",
+        str(args.max_age_hours),
+        "--cooldown-hours",
+        str(args.cooldown_hours),
+        "--min-impressions",
+        str(args.min_impressions),
+        "--target-ctr",
+        str(args.target_ctr),
+        "--min-avg-view-pct",
+        str(args.min_avg_view_pct),
+        "--max-rotations",
+        str(args.max_rotations),
+        "--max-updates",
+        str(args.max_updates),
+    ]
+    if args.channel:
+        cmd.extend(["--channel", args.channel])
+    if args.no_velocity_fallback:
+        cmd.append("--no-velocity-fallback")
+    if args.no_auto_revert:
+        cmd.append("--no-auto-revert")
+    if args.no_cdp_fallback:
+        cmd.append("--no-cdp-fallback")
+    if args.probe_studio_cdp:
+        cmd.append("--probe-studio-cdp")
+    if args.cdp_url:
+        cmd.extend(["--cdp-url", args.cdp_url])
     if args.dry_run:
         cmd.append("--dry-run")
     if args.json:
@@ -1041,6 +1155,24 @@ def cmd_companion(args: argparse.Namespace) -> int:
         if args.force:
             sc_cmd.append("--force")
         _run_cmd(sc_cmd)
+
+    if args.build_tiktok_funnel:
+        tt_cmd = [
+            py,
+            str(SRC_DIR / "companion_kit.py"),
+            "build-tiktok-funnel",
+            "--channel",
+            args.channel,
+            "--episode-dir",
+            str(run_dir),
+        ]
+        if plan_p.is_file():
+            tt_cmd.extend(["--plan", str(plan_p)])
+        if args.tiktok_keyword:
+            tt_cmd.extend(["--keyword", args.tiktok_keyword])
+        if args.tiktok_cue_sec is not None:
+            tt_cmd.extend(["--cue-sec", str(args.tiktok_cue_sec)])
+        _run_cmd(tt_cmd)
 
     aud_cmd = [py, str(SRC_DIR / "companion_kit.py"), "audit", "--channel", args.channel, "--episode-dir", str(run_dir)]
     if args.strict_exit:
@@ -1294,6 +1426,115 @@ def cmd_research_comments(args: argparse.Namespace) -> int:
     return _run_cmd(cmd)
 
 
+def cmd_research_web(args: argparse.Namespace) -> int:
+    py = _venv_python()
+    cmd = [
+        py,
+        str(SRC_DIR / "research_intel.py"),
+        "web-read",
+        *args.urls,
+        "--max-chars",
+        str(args.max_chars),
+        "--timeout",
+        str(args.timeout),
+    ]
+    if args.raw:
+        cmd.append("--raw")
+    if args.wait_for:
+        cmd.extend(["--wait-for", args.wait_for])
+    if args.out_dir:
+        cmd.extend(["--out-dir", args.out_dir])
+    if args.json:
+        cmd.append("--json")
+    return _run_cmd(cmd)
+
+
+def cmd_market_intel(args: argparse.Namespace) -> int:
+    py = _venv_python()
+    cmd = [
+        py,
+        str(SRC_DIR / "market_intel_dossier.py"),
+        "--top-videos",
+        str(args.top_videos),
+        "--max-comments",
+        str(args.max_comments),
+        "--hook-sec",
+        str(args.hook_sec),
+        "--max-breakout-channels",
+        str(args.max_breakout_channels),
+    ]
+    if args.channel:
+        cmd.extend(["--channel", args.channel])
+    if args.topic:
+        cmd.extend(["--topic", args.topic])
+    if args.pillar:
+        cmd.extend(["--pillar", args.pillar])
+    if args.competitors:
+        cmd.append("--competitors")
+        cmd.extend(args.competitors)
+    if args.with_breakout:
+        cmd.append("--with-breakout")
+    if args.with_trends:
+        cmd.append("--with-trends")
+    if args.lang:
+        cmd.extend(["--lang", args.lang])
+    if args.geo:
+        cmd.extend(["--geo", args.geo])
+    if args.out_dir:
+        cmd.extend(["--out-dir", args.out_dir])
+    if args.json:
+        cmd.append("--json")
+    return _run_cmd(cmd)
+
+
+def cmd_growth_review(args: argparse.Namespace) -> int:
+    import growth_review
+
+    res = growth_review.run(channel=args.channel)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_autorun(args: argparse.Namespace) -> int:
+    py = _venv_python()
+    cmd = [py, str(SRC_DIR / "episode_autorun.py"), args.autorun_action]
+    if args.autorun_action == "plan":
+        if args.channel:
+            cmd.extend(["--channel", args.channel])
+        cmd.extend(["--limit", str(args.limit), "--target-runway", str(args.target_runway)])
+        if args.json:
+            cmd.append("--json")
+    elif args.autorun_action == "record":
+        cmd.extend(["--key", args.key, "--stage", args.stage, "--result", args.result])
+        if args.note:
+            cmd.extend(["--note", args.note])
+    elif args.autorun_action == "reset":
+        cmd.extend(["--key", args.key])
+    return _run_cmd(cmd)
+
+
+def cmd_story_adapt(args: argparse.Namespace) -> int:
+    py = _venv_python()
+    cmd = [py, str(SRC_DIR / "story_package_adapter.py"), "--package", args.package, "--channel", args.channel]
+    if args.out_dir:
+        cmd.extend(["--out-dir", args.out_dir])
+    if args.strict_exit:
+        cmd.append("--strict-exit")
+    return _run_cmd(cmd)
+
+
+def cmd_tts_reading_audit(args: argparse.Namespace) -> int:
+    py = _venv_python()
+    cmd = [py, str(SRC_DIR / "ja_reading_audit.py"), "--plan", args.plan]
+    if args.channel:
+        cmd.extend(["--channel", args.channel])
+    if args.speaker:
+        cmd.extend(["--speaker", args.speaker])
+    if args.strict_exit:
+        cmd.append("--strict-exit")
+    return _run_cmd(cmd)
+
+
 def cmd_publish_hub(args: argparse.Namespace) -> int:
     py = _venv_python()
     action = args.hub_action
@@ -1399,6 +1640,12 @@ def cmd_publish_hub(args: argparse.Namespace) -> int:
         if args.sync:
             cmd.append("--sync")
         cmd.extend(["--max-comments", str(args.max_comments)])
+        if args.json:
+            cmd.append("--json")
+    elif action == "retry-thumbnails":
+        if not args.channel:
+            raise ValueError("`publish-hub retry-thumbnails` requires `--channel <channel_id>`.")
+        cmd.extend(["--channel", args.channel])
         if args.json:
             cmd.append("--json")
     return _run_cmd(cmd)
@@ -1513,6 +1760,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_hunt.add_argument("--orientation", choices=["auto", "portrait", "landscape"], default="auto")
     p_hunt.add_argument("--cc-only", action="store_true")
     p_hunt.add_argument("--strict-license", action="store_true")
+    p_hunt.add_argument("--collect-open-video", action="store_true",
+                        help="Download approved direct videos for review. Exit 2 for missing shots.")
+    p_hunt.add_argument(
+        "--no-youtube",
+        action="store_true",
+        help="Skip yt-dlp YouTube scraping and hunt exclusively via Direct-HTTP open/stock video APIs",
+    )
 
     p_gp = sub.add_parser("gate-plan", help="Stage 4: Pre-render 4-gate check + blind verify sheet")
     p_gp.add_argument("--channel", required=True)
@@ -1551,7 +1805,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_auto = sub.add_parser(
         "autopilot",
-        help="End-to-End Closed-Loop 2-Tier Autopilot (reconcile-live -> API/CDP upload + comment sync/reply -> decide-production)",
+        help="End-to-End Closed-Loop 2-Tier Autopilot (reconcile-live -> API/CDP upload + comment sync/reply -> 48-72h CTR title refresh -> decide-production)",
     )
     p_auto.add_argument("--channel", default="")
     p_auto.add_argument("--target-runway", type=int, default=3)
@@ -1562,8 +1816,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_auto.add_argument("--no-cdp-fallback", action="store_true")
     p_auto.add_argument("--cdp-url", default="")
     p_auto.add_argument("--skip-reconcile", action="store_true")
+    p_auto.add_argument("--skip-ctr-refresh", action="store_true")
     p_auto.add_argument("--dry-run", action="store_true")
     p_auto.add_argument("--json", action="store_true")
+
+    p_ctr = sub.add_parser(
+        "ctr-refresh",
+        help="Post-Publish 48-72h CTR & Packaging A/B Title Refresher (YouTube Data API + Playwright CDP)",
+    )
+    p_ctr.add_argument("--channel", default="", help="Optional channel_id filter")
+    p_ctr.add_argument("--min-age-hours", type=float, default=48.0)
+    p_ctr.add_argument("--max-age-hours", type=float, default=336.0)
+    p_ctr.add_argument("--cooldown-hours", type=float, default=72.0)
+    p_ctr.add_argument("--min-impressions", type=int, default=250)
+    p_ctr.add_argument("--target-ctr", type=float, default=3.8)
+    p_ctr.add_argument("--min-avg-view-pct", type=float, default=28.0)
+    p_ctr.add_argument("--max-rotations", type=int, default=2)
+    p_ctr.add_argument("--max-updates", type=int, default=4)
+    p_ctr.add_argument("--no-velocity-fallback", action="store_true")
+    p_ctr.add_argument("--no-auto-revert", action="store_true")
+    p_ctr.add_argument("--no-cdp-fallback", action="store_true")
+    p_ctr.add_argument("--probe-studio-cdp", action="store_true")
+    p_ctr.add_argument("--cdp-url", default="")
+    p_ctr.add_argument("--dry-run", action="store_true")
+    p_ctr.add_argument("--json", action="store_true")
 
     p_cmp = sub.add_parser("companion", help="Audit, write social_posts.md, or scaffold Companion Short 9:16 for an episode")
     p_cmp.add_argument("--channel", required=True)
@@ -1571,6 +1847,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--plan", default="")
     p_cmp.add_argument("--write-posts", action="store_true")
     p_cmp.add_argument("--scaffold-short", action="store_true")
+    p_cmp.add_argument("--build-tiktok-funnel", action="store_true")
+    p_cmp.add_argument("--tiktok-keyword", default="")
+    p_cmp.add_argument("--tiktok-cue-sec", type=float, default=None)
     p_cmp.add_argument("--force", action="store_true")
     p_cmp.add_argument("--strict-exit", action="store_true")
 
@@ -1694,6 +1973,63 @@ def build_parser() -> argparse.ArgumentParser:
     p_rc.add_argument("--out-dir", default="")
     p_rc.add_argument("--json", action="store_true")
 
+    p_rw = sub.add_parser(
+        "research-web",
+        help="Read primary-source web articles/reports via local Crawl4AI -> clean Markdown & JSON",
+    )
+    p_rw.add_argument("urls", nargs="+", help="One or more http(s):// URLs to read")
+    p_rw.add_argument("--raw", action="store_true", help="Keep raw Markdown instead of pruned fit_markdown")
+    p_rw.add_argument("--max-chars", type=int, default=25000)
+    p_rw.add_argument("--timeout", type=int, default=35)
+    p_rw.add_argument("--wait-for", default="")
+    p_rw.add_argument("--out-dir", default="")
+    p_rw.add_argument("--json", action="store_true")
+
+    p_mi = sub.add_parser(
+        "market-intel",
+        help="Unified Market, Competitor & Audience Comment Intelligence Dossier (0 API key)",
+    )
+    p_mi.add_argument("--channel", default="", help="Channel ID in config/channels/<id>.json")
+    p_mi.add_argument("--topic", default="", help="Topic/keyword to research (auto-picks from channel scan_seeds if omitted)")
+    p_mi.add_argument("--pillar", default="", help="Optional content pillar hint")
+    p_mi.add_argument("--competitors", nargs="*", default=[], help="Optional competitor @handles or channel URLs")
+    p_mi.add_argument("--top-videos", type=int, default=5)
+    p_mi.add_argument("--max-comments", type=int, default=12)
+    p_mi.add_argument("--hook-sec", type=float, default=20.0)
+    p_mi.add_argument("--with-breakout", action="store_true", help="Also run rolling-median breakout detector on top competitor(s)")
+    p_mi.add_argument("--max-breakout-channels", type=int, default=1)
+    p_mi.add_argument("--with-trends", action="store_true", help="Also run Google/YouTube Trends scan")
+    p_mi.add_argument("--lang", default="")
+    p_mi.add_argument("--geo", default="")
+    p_mi.add_argument("--out-dir", default="")
+    p_mi.add_argument("--json", action="store_true")
+
+    p_gr = sub.add_parser("growth-review", help="Read public releases, record 48h/7d metrics and refresh briefs")
+    p_gr.add_argument("--channel", default="")
+
+    p_ar = sub.add_parser("autorun", help="Production autorun planner: next actions across active channels (src/episode_autorun.py)")
+    p_ar.add_argument("autorun_action", choices=["plan", "record", "reset"])
+    p_ar.add_argument("--channel", default="")
+    p_ar.add_argument("--limit", type=int, default=3)
+    p_ar.add_argument("--target-runway", type=int, default=2)
+    p_ar.add_argument("--key", default="")
+    p_ar.add_argument("--stage", default="")
+    p_ar.add_argument("--result", default="")
+    p_ar.add_argument("--note", default="")
+    p_ar.add_argument("--json", action="store_true")
+
+    p_sa = sub.add_parser("story-adapt", help="Fiction channels: story_package.json (Gemini) -> script_plan.json + image_jobs.json")
+    p_sa.add_argument("--package", required=True)
+    p_sa.add_argument("--channel", default="otonano_tomoshibi_jp")
+    p_sa.add_argument("--out-dir", default="")
+    p_sa.add_argument("--strict-exit", action="store_true")
+
+    p_tra = sub.add_parser("tts-reading-audit", help="AivisSpeech: sync user dict + report Kanji readings (reading_report.md)")
+    p_tra.add_argument("--plan", required=True)
+    p_tra.add_argument("--channel", default="")
+    p_tra.add_argument("--speaker", default="")
+    p_tra.add_argument("--strict-exit", action="store_true")
+
     p_exp = sub.add_parser("export-deliverables", help="Export publish-ready channel folders into channels/<channel_id>/ (0 MB NTFS hardlinks)")
     p_exp.add_argument("--channel", default="", help="Single channel ID to export (omit or use --all for all channels)")
     p_exp.add_argument("--all", action="store_true", help="Export all configured channels and write channels/INDEX.md")
@@ -1712,7 +2048,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_ph.add_argument(
         "hub_action",
-        choices=["serve", "channels", "bind-channel", "audit", "list", "comments", "oauth-status", "oauth-login", "export-bundle", "upload", "batch-upload"],
+        choices=["serve", "channels", "bind-channel", "audit", "list", "comments", "oauth-status", "oauth-login", "export-bundle", "upload", "batch-upload", "retry-thumbnails"],
         help="Action to execute",
     )
     p_ph.add_argument("--channel", default="", help="Channel ID filter or target")
@@ -1788,6 +2124,7 @@ def main() -> int:
         "publish-sync": cmd_publish_sync,
         "auto-publish": cmd_auto_publish,
         "autopilot": cmd_autopilot,
+        "ctr-refresh": cmd_ctr_refresh,
         "export-deliverables": cmd_export_deliverables,
         "clean-cache": cmd_clean_cache,
         "companion": cmd_companion,
@@ -1801,6 +2138,12 @@ def main() -> int:
         "research-thumbs": cmd_research_thumbs,
         "research-reels": cmd_research_reels,
         "research-comments": cmd_research_comments,
+        "research-web": cmd_research_web,
+        "market-intel": cmd_market_intel,
+        "growth-review": cmd_growth_review,
+        "autorun": cmd_autorun,
+        "story-adapt": cmd_story_adapt,
+        "tts-reading-audit": cmd_tts_reading_audit,
         "publish-hub": cmd_publish_hub,
         "plan-delta": cmd_plan_delta,
         "export-otio": cmd_export_otio,

@@ -22,6 +22,88 @@ import re
 from pathlib import Path
 from typing import Any
 
+
+_JA_NO_LINE_START_CHARS = frozenset("、。！？!?）」』】〉》ー〜…・っッゃゅょャュョぁぃぅぇぉァィゥェォ")
+_JA_PARTICLE_BREAK_AFTER_RE = re.compile(r"(?:[、。！？）」』]|(?:から|まで|けれど|ながら|ても|では|には|とは|へは|[はがをにでとへもやの]))$")
+
+
+def repair_ja_cue_boundaries(cues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep closing punctuation and tiny orphan sentence-ending tails (`ね。`, `た。`, `ました。`) attached."""
+    stage1: list[dict[str, Any]] = []
+    for cue in cues:
+        current = cue.copy()
+        if stage1:
+            match = re.match(r"^[、。！？）」』】〉》ー〜…]+", current["text"])
+            if match:
+                stage1[-1]["text"] += match.group()
+                current["text"] = current["text"][match.end():].lstrip()
+                if not current["text"]:
+                    stage1[-1]["end"] = current["end"]
+                    continue
+        stage1.append(current)
+
+    out: list[dict[str, Any]] = []
+    for cue in stage1:
+        current = cue.copy()
+        if out:
+            prev = out[-1]
+            cur_txt = str(current.get("text") or "").strip()
+            prev_txt = str(prev.get("text") or "").strip()
+            body_only = re.sub(r"[\s、。！？!?「」『』（）【】…―ー〜]", "", cur_txt)
+            gap_s = float(current.get("start", 0.0)) - float(prev.get("end", 0.0))
+            cur_dur = float(current.get("end", 0.0)) - float(current.get("start", 0.0))
+            is_orphan_tail = (
+                len(body_only) <= 4
+                and gap_s <= 0.32
+                and len(prev_txt) + len(cur_txt) <= 40
+                and not prev_txt.endswith(("、", "。", "！", "？", "」", "』"))
+            )
+            if is_orphan_tail:
+                prev["text"] = prev_txt + cur_txt
+                prev["end"] = current["end"]
+                continue
+        out.append(current)
+    return out
+
+
+def wrap_ja_telop_two_lines(text: str, max_line_chars: int = 19) -> str:
+    """Wrap long Japanese 16:9 telop cleanly into at most 2 balanced lines honoring Kinsoku & bunsetsu."""
+    s = (text or "").strip()
+    if "\n" in s or len(s) <= max_line_chars:
+        return s
+    mid = len(s) // 2
+    best_idx = -1
+    best_score = 10_000
+    lo = max(5, mid - 8)
+    hi = min(len(s) - 4, mid + 9)
+    for idx in range(lo, hi + 1):
+        if idx < len(s) and s[idx] in _JA_NO_LINE_START_CHARS:
+            continue
+        left = s[:idx]
+        right = s[idx:]
+        if len(left) > max_line_chars + 4 or len(right) > max_line_chars + 5:
+            continue
+        dist = abs(idx - mid)
+        if left.endswith(("、", "。", "！", "？", "」", "』")):
+            bonus = -6
+        elif _JA_PARTICLE_BREAK_AFTER_RE.search(left):
+            # Avoid splitting inside compound particle like から / けれど
+            if right.startswith(("ら", "れど", "がら", "も", "は", "て", "で")):
+                bonus = 5
+            else:
+                bonus = -3
+        else:
+            bonus = 4
+        score = dist + bonus
+        if score < best_score:
+            best_score = score
+            best_idx = idx
+    if best_idx <= 0:
+        best_idx = min(max_line_chars, len(s) - 3)
+        while best_idx < len(s) - 1 and s[best_idx] in _JA_NO_LINE_START_CHARS:
+            best_idx += 1
+    return s[:best_idx] + "\n" + s[best_idx:]
+
 DEFAULT_PRON_JA_PATH = Path(__file__).resolve().parent.parent / "config" / "pronunciation_ja.json"
 
 # Katakana compounds separated by middle dot `・` (e.g. クレディ・スイス, アルケゴス・キャピタル)
@@ -251,10 +333,34 @@ def _find_unbalanced_ja_brackets(text: str) -> list[str]:
     return issues
 
 
-def load_ja_pronunciation_config(dict_path: Path | None = None) -> tuple[list[tuple[str, str]], bool, str]:
+def normalize_reading_notes(notes: Any) -> dict[str, str]:
+    """Episode-level `tts_reading_notes` (`[{surface, reading_hiragana}]` or `{surface: reading}`) -> dict."""
+    out: dict[str, str] = {}
+    if isinstance(notes, dict):
+        items = list(notes.items())
+    elif isinstance(notes, list):
+        items = [
+            (n.get("surface"), n.get("reading_hiragana") or n.get("reading"))
+            for n in notes
+            if isinstance(n, dict)
+        ]
+    else:
+        items = []
+    for k, v in items:
+        ks, vs = str(k or "").strip(), str(v or "").strip()
+        if ks and vs and ks != vs:
+            out[ks] = vs
+    return out
+
+
+def load_ja_pronunciation_config(
+    dict_path: Path | None = None,
+    extra_entries: dict[str, str] | None = None,
+) -> tuple[list[tuple[str, str]], bool, str]:
     """
     Returns `(sorted_entries, smooth_nakaguro, sha16_fingerprint)`.
     Entries are sorted longest-first so compound words (`追加証拠金`) match before substrings (`証拠金`).
+    `extra_entries` (episode `tts_reading_notes`) override the global dictionary and change the fingerprint.
     """
     p = dict_path or DEFAULT_PRON_JA_PATH
     entries: dict[str, str] = {
@@ -279,16 +385,190 @@ def load_ja_pronunciation_config(dict_path: Path | None = None) -> tuple[list[tu
                 smooth_nakaguro = bool(data["smooth_katakana_nakaguro"])
         except Exception:
             pass
-    fp = hashlib.sha256(raw_bytes or json.dumps(entries, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    fp_src = raw_bytes or json.dumps(entries, sort_keys=True).encode("utf-8")
+    if extra_entries:
+        entries.update(extra_entries)
+        fp_src += json.dumps(extra_entries, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    fp = hashlib.sha256(fp_src).hexdigest()[:16]
     sorted_pairs = sorted(entries.items(), key=lambda kv: (-len(kv[0]), kv[0]))
     return sorted_pairs, smooth_nakaguro, fp
+
+
+_JA_SENT_END = "。！？!?"
+_JA_OPEN_Q = "「『"
+_JA_CLOSE_Q = "」』"
+SCENE_BREAK_RE = re.compile(r"\s*[＊*]\s*[＊*]\s*[＊*]\s*")
+
+
+def _pause_value(v: Any, default: float) -> float:
+    """Range `[a, b]` -> midpoint; number -> itself."""
+    if isinstance(v, (list, tuple)) and v:
+        nums = [float(x) for x in v]
+        return round(sum(nums) / len(nums), 3)
+    if isinstance(v, (int, float)):
+        return float(v)
+    return default
+
+
+def split_ja_for_pauses(text: str, profile: dict[str, Any] | None) -> list[tuple[str, float]]:
+    """
+    Split Japanese narration into TTS segments with the silence (seconds) to insert after each.
+    Boundaries: after `。！？` (absorbing trailing `」』`), before `「『` and after `」』`;
+    after `、` only when `profile["split_on_comma"]` is true (splitting on commas breaks Edge prosody).
+    The last segment's pause is 0 (the scene-level `pause_after_s` follows it).
+    """
+    prof = profile or {}
+    p_comma = _pause_value(prof.get("after_comma"), 0.35)
+    p_period = _pause_value(prof.get("after_period"), 0.95)
+    p_quote = _pause_value(prof.get("around_dialogue_quote"), 0.7)
+    split_comma = bool(prof.get("split_on_comma", False))
+
+    segs: list[list[Any]] = []
+
+    def push(buf: str, pause: float) -> None:
+        if buf.strip():
+            segs.append([buf.strip(), pause])
+        elif segs:
+            segs[-1][1] = max(segs[-1][1], pause)
+
+    buf = ""
+    i, n = 0, len(text or "")
+    while i < n:
+        c = text[i]
+        if c in _JA_OPEN_Q and buf.strip():
+            push(buf, p_quote)
+            buf = ""
+        buf += c
+        if c in _JA_SENT_END:
+            while i + 1 < n and (text[i + 1] in _JA_CLOSE_Q or text[i + 1] in _JA_SENT_END):
+                i += 1
+                buf += text[i]
+            push(buf, max(p_period, p_quote) if buf.rstrip()[-1:] in _JA_CLOSE_Q else p_period)
+            buf = ""
+        elif c in _JA_CLOSE_Q:
+            push(buf, p_quote)
+            buf = ""
+        elif c == "、" and split_comma:
+            push(buf, p_comma)
+            buf = ""
+        i += 1
+    push(buf, 0.0)
+    if segs:
+        segs[-1][1] = 0.0
+    return [(s, float(p)) for s, p in segs]
+
+
+def parse_ja_dialogue_turns(
+    text: str,
+    dialogue_speakers: list[str] | tuple[str, ...] | None = None,
+    *,
+    default_narrator: str = "narrator",
+) -> list[dict[str, str]]:
+    """
+    Split plain Japanese prose into alternating narrator / outer `「...」` dialogue turns.
+    Nested `『...』` inside `「...」` stay inside the same dialogue turn.
+    The k-th `「...」` quote is assigned to `dialogue_speakers[k]` when provided, else `default_narrator`.
+    """
+    speakers = [str(s or "").strip() for s in (dialogue_speakers or [])]
+    turns: list[dict[str, str]] = []
+    buf = ""
+    in_quote = False
+    quote_idx = 0
+    for ch in text or "":
+        if not in_quote and ch == "「":
+            if buf.strip():
+                turns.append({"speaker": default_narrator, "text": buf.strip()})
+            buf = "「"
+            in_quote = True
+            continue
+        buf += ch
+        if in_quote and ch == "」":
+            spk = speakers[quote_idx] if quote_idx < len(speakers) and speakers[quote_idx] else default_narrator
+            quote_idx += 1
+            if buf.strip():
+                turns.append({"speaker": spk, "text": buf.strip()})
+            buf = ""
+            in_quote = False
+    if buf.strip():
+        spk = (
+            speakers[quote_idx]
+            if in_quote and quote_idx < len(speakers) and speakers[quote_idx]
+            else default_narrator
+        )
+        turns.append({"speaker": spk, "text": buf.strip()})
+    return turns
+
+
+def _inter_turn_pause_ja(prev_seg: str, next_seg: str, profile: dict[str, Any] | None) -> float:
+    """Exact punctuation pause (間) between the end of one turn and the start of the next turn."""
+    prof = profile or {}
+    p_comma = _pause_value(prof.get("after_comma"), 0.35)
+    p_period = _pause_value(prof.get("after_period"), 0.95)
+    p_quote = _pause_value(prof.get("around_dialogue_quote"), 0.7)
+
+    s_end = (prev_seg or "").rstrip()
+    s_next = (next_seg or "").lstrip()
+    if not s_end:
+        return 0.0
+    if s_end[-1] in _JA_CLOSE_Q:
+        core = s_end.rstrip(_JA_CLOSE_Q)
+        base = max(p_period, p_quote) if (core and core[-1] in _JA_SENT_END) else p_quote
+    elif s_end[-1] in _JA_SENT_END:
+        base = p_period
+    elif s_end[-1] == "、":
+        base = p_comma
+    else:
+        base = p_quote if (s_next[:1] in _JA_OPEN_Q) else p_comma
+    if s_next[:1] in _JA_OPEN_Q:
+        base = max(base, p_quote)
+    return float(base)
+
+
+def split_ja_turns_for_pauses(
+    turns: list[dict[str, Any]],
+    profile: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """
+    Split speaker-attributed Japanese `turns` (`[{speaker, text, style?}, ...]`) into
+    sentence-level TTS segments `[{text, pause, speaker, style}, ...]` while preserving
+    the exact punctuation/quote pause architecture (`間`) of `split_ja_for_pauses`.
+    """
+    grouped: list[list[dict[str, Any]]] = []
+    for t in turns or []:
+        if not isinstance(t, dict):
+            continue
+        t_text = str(t.get("text") or "").strip()
+        if not t_text:
+            continue
+        spk = str(t.get("speaker") or "narrator").strip() or "narrator"
+        style = str(t.get("style") or "").strip()
+        sub_segs = split_ja_for_pauses(t_text, profile)
+        if not sub_segs:
+            continue
+        grouped.append(
+            [{"text": seg_txt, "pause": float(seg_p), "speaker": spk, "style": style} for seg_txt, seg_p in sub_segs]
+        )
+    if not grouped:
+        return []
+    for idx in range(len(grouped) - 1):
+        last_item = grouped[idx][-1]
+        next_item = grouped[idx + 1][0]
+        last_item["pause"] = _inter_turn_pause_ja(last_item["text"], next_item["text"], profile)
+    out = [item for grp in grouped for item in grp]
+    if out:
+        out[-1]["pause"] = 0.0
+    return out
 
 
 def prepare_ja_tts_text(
     text: str,
     dict_path: Path | None = None,
+    extra_entries: dict[str, str] | None = None,
+    skip_surfaces: Any = None,
 ) -> tuple[str, list[tuple[str, str]], str]:
     """
+    `skip_surfaces`: words already enforced by the AivisSpeech user dictionary; they keep their Kanji.
+
     Two-Layer Japanese Kana Sanitizer:
       - `tts_text`: safe phonetic string sent ONLY to Edge TTS (`証拠金` -> `しょうこきん`, `FINMA` -> `フィンマ`,
         `クレディ・スイス` -> `クレディスイス` without robotic middle-dot pause).
@@ -297,10 +577,10 @@ def prepare_ja_tts_text(
       - `dict_fingerprint`: 16-char hash for incremental TTS cache invalidation.
     """
     if not text:
-        _, _, fp = load_ja_pronunciation_config(dict_path)
+        _, _, fp = load_ja_pronunciation_config(dict_path, extra_entries)
         return "", [], fp
 
-    pairs, smooth_nakaguro, fp = load_ja_pronunciation_config(dict_path)
+    pairs, smooth_nakaguro, fp = load_ja_pronunciation_config(dict_path, extra_entries)
     tts_text = text
     active_map: dict[str, str] = {}
 
@@ -314,7 +594,10 @@ def prepare_ja_tts_text(
 
     # Pass 2: Explicit Kanji / Acronym -> Kana readings (longest surface form first, placeholder-protected so substrings never double-replace)
     placeholders: list[tuple[str, str, str]] = []
+    skip = set(skip_surfaces or ())
     for idx, (disp, reading) in enumerate(pairs):
+        if disp in skip:
+            continue
         if disp in tts_text:
             token = f"__JAPRON{idx:04d}__"
             tts_text = tts_text.replace(disp, token)
@@ -327,6 +610,139 @@ def prepare_ja_tts_text(
     # Sort restoration pairs by reading length descending so multi-mora compounds restore cleanly first
     restore_list = sorted(active_map.items(), key=lambda kv: (-len(kv[1]), -len(kv[0])))
     return tts_text, restore_list, fp
+
+
+_JA_RESTORE_OPEN_BRACKETS = set("「『（(【〔［[")
+_JA_RESTORE_PUNCT_CHARS = set("「『（(【〔［[。、！？．,.!?;:」』）)】〕］]…—・〜~")
+_JA_RESTORE_PUNCT_OR_WS_RE = re.compile(
+    r"[\s" + re.escape("".join(_JA_RESTORE_PUNCT_CHARS)) + r"]+"
+)
+
+
+def restore_ja_word_events_to_display(
+    text: str,
+    active_ja_map: list[tuple[str, str]],
+    word_events: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    Monotonically aligns Edge-TTS `WordBoundary` events (generated from `prepare_ja_tts_text(text)`)
+    back onto the exact display `text`, guaranteeing 100% character-for-character subtitle/telop
+    restoration even when:
+      - `reading` contains spaces (`"東芝 ER-4"` -> `"とうしば イーアールよん"`, `"山田正吾"` -> `"やまだ しょうご"`),
+      - Edge-TTS glues adjacent hiragana across dictionary boundaries (`"ない1955年、なぜ"` ->
+        `"ないせんきゅう"` / `"ひゃく"` / `"ごじゅうごねんな"`), or
+      - Multiple dictionary entries appear adjacent around kinsoku quotes/punctuation (`自動式電気釜、「東芝 ER-4」`).
+    """
+    if not text or not word_events:
+        return word_events
+
+    sorted_disp = sorted(active_ja_map or [], key=lambda kv: (-len(kv[0]), kv[0]))
+    work = text
+    ph_map: dict[str, tuple[str, str]] = {}
+    for idx, (disp, reading) in enumerate(sorted_disp):
+        if disp and disp in work:
+            tok = f"\x00{idx:04d}\x00"
+            work = work.replace(disp, tok)
+            ph_map[tok] = (disp, reading)
+
+    blocks: list[list[Any]] = []  # [disp_piece, tts_spoken, kind, t0, t1]
+    t_cur = 0
+    for part in re.split(r"(\x00\d{4}\x00)", work):
+        if not part:
+            continue
+        if part in ph_map:
+            disp, reading = ph_map[part]
+            spoken = _JA_RESTORE_PUNCT_OR_WS_RE.sub("", reading)
+            blocks.append([disp, spoken, "spoken" if spoken else "close", t_cur, t_cur + len(spoken)])
+            t_cur += len(spoken)
+        else:
+            for ch in part:
+                if ch.isspace() or ch in _JA_RESTORE_PUNCT_CHARS:
+                    kind = "open" if ch in _JA_RESTORE_OPEN_BRACKETS else "close"
+                    blocks.append([ch, "", kind, t_cur, t_cur])
+                else:
+                    blocks.append([ch, ch, "spoken", t_cur, t_cur + 1])
+                    t_cur += 1
+
+    tts_stream = "".join(b[1] for b in blocks)
+    if not tts_stream:
+        return word_events
+
+    valid_evs: list[dict[str, Any]] = []
+    ev_cur = 0
+    for ev in word_events:
+        tok = _JA_RESTORE_PUNCT_OR_WS_RE.sub("", str(ev.get("text") or ""))
+        if not tok:
+            continue
+        pos = tts_stream.find(tok, ev_cur)
+        if pos == -1:
+            pos = ev_cur
+        ev_t0 = pos
+        ev_t1 = min(len(tts_stream), pos + len(tok))
+        ev_cur = ev_t1
+        valid_evs.append(
+            {"start": float(ev["start"]), "end": float(ev["end"]), "t0": ev_t0, "t1": ev_t1}
+        )
+    if not valid_evs:
+        return word_events
+
+    n_ev = len(valid_evs)
+    owners: list[int | None] = [None] * len(blocks)
+    prev_k = 0
+    for bi, b in enumerate(blocks):
+        if b[4] > b[3]:
+            mid = (b[3] + b[4]) * 0.5
+            best_k = prev_k
+            best_dist = float("inf")
+            for k in range(prev_k, n_ev):
+                et0, et1 = valid_evs[k]["t0"], valid_evs[k]["t1"]
+                dist = 0.0 if (et0 <= mid <= et1) else (et0 - mid if mid < et0 else mid - et1)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_k = k
+                elif et0 > mid and dist > best_dist:
+                    break
+            owners[bi] = best_k
+            prev_k = best_k
+
+    next_spoken: list[int] = [n_ev - 1] * len(blocks)
+    nxt = n_ev - 1
+    for bi in range(len(blocks) - 1, -1, -1):
+        if owners[bi] is not None:
+            nxt = owners[bi]
+        next_spoken[bi] = nxt
+
+    prev_s = next_spoken[0]
+    for bi, b in enumerate(blocks):
+        if owners[bi] is not None:
+            prev_s = owners[bi]
+        else:
+            owners[bi] = next_spoken[bi] if b[2] == "open" else prev_s
+        if bi > 0 and owners[bi] < owners[bi - 1]:  # type: ignore[operator]
+            owners[bi] = owners[bi - 1]
+
+    grouped_texts: list[list[str]] = [[] for _ in range(n_ev)]
+    grouped_t_spans = [[valid_evs[k]["t0"], valid_evs[k]["t1"]] for k in range(n_ev)]
+    for bi, b in enumerate(blocks):
+        k_own = int(owners[bi] or 0)
+        grouped_texts[k_own].append(b[0])
+        if b[4] > b[3]:
+            grouped_t_spans[k_own][0] = min(grouped_t_spans[k_own][0], b[3])
+            grouped_t_spans[k_own][1] = max(grouped_t_spans[k_own][1], b[4])
+
+    out: list[dict[str, Any]] = []
+    for k in range(n_ev):
+        raw_grp = "".join(grouped_texts[k]).strip("\r\n\t")
+        if not raw_grp.strip():
+            continue
+        st, en = valid_evs[k]["start"], valid_evs[k]["end"]
+        gt0, gt1 = grouped_t_spans[k]
+        for j in range(n_ev):
+            if not grouped_texts[j] and valid_evs[j]["t1"] > gt0 and valid_evs[j]["t0"] < gt1:
+                st = min(st, valid_evs[j]["start"])
+                en = max(en, valid_evs[j]["end"])
+        out.append({"start": st, "end": en, "text": raw_grp})
+    return out
 
 
 def _norm_law_num(s: str) -> int | None:

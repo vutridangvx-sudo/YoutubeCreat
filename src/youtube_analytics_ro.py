@@ -200,6 +200,9 @@ def run_oauth_login(channel_id: str, client_secrets_path: Path = DEFAULT_CLIENT_
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
+            if parsed.path != "/callback" or qs.get("state") != [state_expected]:
+                self.send_error(404)
+                return
             if "error" in qs:
                 captured["error"] = qs["error"][0]
             if "code" in qs:
@@ -209,9 +212,9 @@ def run_oauth_login(channel_id: str, client_secrets_path: Path = DEFAULT_CLIENT_
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            msg = "Đã xác thực Read-Only thành công! Bạn có thể đóng tab trình duyệt này."
+            msg = "Đã nhận phản hồi Google. Pipeline đang kiểm tra mã kênh. Bạn có thể đóng tab này."
             if "error" in captured:
-                msg = f"Lỗi xác thực: {captured['error']}"
+                msg = "Google chưa cấp quyền."
             self.wfile.write(f"<html><body style='font-family:sans-serif;padding:2rem'><h2>{msg}</h2></body></html>".encode("utf-8"))
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -231,11 +234,13 @@ def run_oauth_login(channel_id: str, client_secrets_path: Path = DEFAULT_CLIENT_
     auth_url = f"{GOOGLE_AUTH_URL}?{urlencode(auth_params)}"
 
     server = HTTPServer(("127.0.0.1", port), _CallbackHandler)
-    server.timeout = 180
-    console.print(f"[bold cyan]Mở trình duyệt đăng nhập Read-Only cho kênh '{channel_id}':[/bold cyan]\n{auth_url}")
-    webbrowser.open(auth_url)
-    server.handle_request()
-    server.server_close()
+    with server:
+        console.print(f"Mở trình duyệt đăng nhập Read-Only cho kênh '{channel_id}'")
+        webbrowser.open(auth_url)
+        deadline = time.monotonic() + 300
+        while not captured and time.monotonic() < deadline:
+            server.timeout = max(0.1, deadline - time.monotonic())
+            server.handle_request()
 
     if "error" in captured:
         raise RuntimeError(f"OAuth denied: {captured['error']}")
@@ -284,6 +289,12 @@ def run_oauth_login(channel_id: str, client_secrets_path: Path = DEFAULT_CLIENT_
                 payload["youtube_channel_title"] = (items[0].get("snippet") or {}).get("title") or ""
                 payload["youtube_custom_url"] = (items[0].get("snippet") or {}).get("customUrl") or ""
 
+    cfg = ROOT_DIR / "config" / "channels" / f"{channel_id}.json"
+    if cfg.is_file():
+        expected = json.loads(cfg.read_text(encoding="utf-8-sig")).get("growth_review", {}).get("youtube_id")
+        if expected and payload.get("youtube_channel_id") != expected:
+            actual = payload.get("youtube_channel_title") or f"HTTP {ch_resp.status_code}"
+            raise RuntimeError(f"Kênh trả về {actual} không khớp {expected}. Không lưu kết nối.")
     out_p = token_path_for_channel(channel_id)
     out_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return payload

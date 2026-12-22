@@ -47,7 +47,7 @@
     "forensic_storytelling_rules": [
       "Mở thẳng bằng sự kiện/chi tiết đếm được bằng mắt + quy đổi số liệu sang tỷ lệ đời thường ('tức là cứ 10... thì 4...')",
       "Dùng từ nối văn nói tự nhiên ('tức là', 'cho nên', 'đơn giản là vì', 'vậy mà') thay vì văn dịch báo cáo",
-      "Kết bài bằng chi tiết thực tế dứt khoát nối vòng về mở bài (trên bản dài 16:9 thêm 4–5s cuối mời để lại bình luận/yêu cầu chủ đề dưới bình luận + cảm ơn ngắn gọn; miễn trên Short 9:16); đưa câu hỏi tranh luận & lời mời chủ đề xuống 'pinned_comment'"
+      "Kết bài bằng chi tiết thực tế dứt khoát nối vòng về mở bài (trên bản dài 16:9 thêm 5–8s cuối mời để lại bình luận/yêu cầu chủ đề, đăng ký kênh + cảm ơn ngắn gọn; miễn trên Short 9:16); đưa câu hỏi tranh luận & lời mời chủ đề xuống 'pinned_comment'"
     ],
     "forbidden_ai_cliches": [
       "trong thế giới hiện đại ngày nay",
@@ -77,7 +77,20 @@
     "show_top_hook_banner": false,
     "default_video_format": "short_9x16",
     "burn_subtitles_long": false,
-    "burn_subtitles_short": false
+    "burn_subtitles_short": false,
+    "subscribe_corner_badge": {
+      "enabled": true,
+      "enabled_short": false,
+      "corner": "bottom_right",
+      "display_mode": "always",
+      "logo_path": "assets/tech_decode/logo_avatar_1x1.png",
+      "watermark_path": "assets/tech_decode/watermark_150x150.png",
+      "accent_color": "#F59E0B",
+      "logo_zoom": 1.25,
+      "opacity": 0.92,
+      "margin_x": 36,
+      "margin_y": 32
+    }
   },
   "compliance_policy": {
     "allow_plan_market_override": false,

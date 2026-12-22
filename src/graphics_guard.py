@@ -170,6 +170,43 @@ FORBIDDEN_AI_SLOP_COLORS = (
 
 FORBIDDEN_OVERLAY_MODES_EDITORIAL = frozenset({"unit_grid"})
 
+# Quantitative charts / maps vs generic text/progress cards (prevents 38-card single-template monoculture like ep13)
+TRUE_QUANT_CHART_TEMPLATES = frozenset(
+    {
+        "bar",
+        "horizontal_bar",
+        "line",
+        "donut",
+        "ranking",
+        "stacked_bar",
+        "chart_diverge",
+        "geo_map",
+        "bar_chart",
+        "line_chart",
+        "donut_breakdown",
+        "sankey_flow",
+        "map_zoom",
+        "metriccounter",
+        "editorialversus",
+        "spec_counter",
+        "versus_split",
+        "reticle_stat",
+    }
+)
+
+GENERIC_TEXT_CARD_TEMPLATES = frozenset(
+    {
+        "battlecry_backdrop_progress",
+        "chapter_card",
+        "kineticheadline",
+        "quotecard",
+        "timelinemilestone",
+        "dossier_card",
+        "press_highlight",
+        "mechanism_flow",
+    }
+)
+
 _RENDERER_SLOP_HEX_RE = re.compile(
     r"#(?:0d131f|070a10|00ffff|00ffcc|ff00ff|39ff14|38bdf8|18253a|090d13)\b",
     re.I,
@@ -438,6 +475,11 @@ def audit_graphics_and_visual_mix(
     red_overlay_count = 0
     cur_consec_red = 0
     max_consec_red = 0
+    synth_template_counts: dict[str, int] = {}
+    last_card_template = ""
+    cur_consec_same_card = 0
+    max_consec_same_card = 0
+    max_consec_same_card_name = ""
 
     for idx, cl in enumerate(clips, 1):
         loc = f"shot #{idx}"
@@ -483,6 +525,16 @@ def audit_graphics_and_visual_mix(
                 violations.append(
                     f"NGÂN SÁCH THỜI GIAN ĐỌC HYPERFRAMES TẠI {loc}: {char_cnt} ký tự cần ~{min_hold_est:.1f}s "
                     f"nhưng shot chỉ dài {out_len:.2f}s — hãy rút gọn chữ trên thẻ hoặc kéo dài shot."
+                )
+            if (
+                enforce_motion
+                and str(plan.get("video_format") or "").strip().lower() == "long_16x9"
+                and total_sec < 25.0
+                and char_cnt >= 68
+            ):
+                violations.append(
+                    f"SƠ ĐỒ CHỮ NHỎ TRONG HOOK 25 GIÂY ĐẦU tại {loc} (t={total_sec:.1f}s, {char_cnt} ký tự): "
+                    f"vùng 0–25s chỉ dùng B-roll thực tế hoặc 1 con số lớn đọc trong 1 giây, cấm đặt sơ đồ nhiều ô chữ nhỏ gây tụt giữ chân trên điện thoại!"
                 )
 
         if enforce_motion:
@@ -617,6 +669,36 @@ def audit_graphics_and_visual_mix(
                     f"SLIDE/ĐỒ HỌA TĨNH QUÁ DÀI tại {loc} ({out_len:.1f}s > {max_allowed_cut:.1f}s): "
                     f"cấm giữ 1 slide đồ họa/bản đồ/ảnh tĩnh quá lâu gây video dạng slide!"
                 )
+            gfx_tmpl = str(mf.get("template") or "").strip().lower()
+            if not gfx_tmpl and rem:
+                gfx_tmpl = str(rem.get("composition") or rem.get("id") or "").strip().lower()
+            if not gfx_tmpl and hf:
+                gfx_tmpl = str(hf.get("template") or hf.get("composition_path") or "").strip().lower()
+            if not gfx_tmpl and vl:
+                gfx_tmpl = str(
+                    vl.get("chart_type") or (vl.get("spec") or {}).get("chart_type") or vl.get("type") or ""
+                ).strip().lower()
+            if not gfx_tmpl and ko:
+                gfx_tmpl = str(ko.get("mode") or "").strip().lower()
+            if gfx_tmpl:
+                synth_template_counts[gfx_tmpl] = synth_template_counts.get(gfx_tmpl, 0) + 1
+                is_quant_chart = gfx_tmpl in TRUE_QUANT_CHART_TEMPLATES or is_fullscreen_chart
+                is_text_card = (
+                    not is_quant_chart
+                    and (gfx_tmpl in GENERIC_TEXT_CARD_TEMPLATES or mf_src_type == "generated_editorial_graphics")
+                )
+                if is_quant_chart:
+                    last_card_template = ""
+                    cur_consec_same_card = 0
+                elif is_text_card:
+                    if gfx_tmpl == last_card_template:
+                        cur_consec_same_card += 1
+                    else:
+                        last_card_template = gfx_tmpl
+                        cur_consec_same_card = 1
+                    if cur_consec_same_card > max_consec_same_card:
+                        max_consec_same_card = cur_consec_same_card
+                        max_consec_same_card_name = gfx_tmpl
         else:
             real_sec += out_len
             cur_consec_synth = 0
@@ -716,6 +798,22 @@ def audit_graphics_and_visual_mix(
                 f"TEMPLATE SLIDESHOW LẶP MÁY MÓC (Anti-AI-Slop Gate): có {max_consec_same_cam_motion} ảnh tĩnh liên tiếp "
                 f"dùng cứng 1 hiệu ứng camera_motion='{max_consec_same_cam_label}' — hãy để trống/'auto' để hệ thống tự đảo góc máy hoặc dùng depth_parallax!"
             )
+        if enforce_motion and archetype_name not in ("illustrated_storytelling", "audio_first_ambient"):
+            total_templated_synth = sum(synth_template_counts.values())
+            if total_templated_synth >= 6:
+                top_tmpl, top_cnt = max(synth_template_counts.items(), key=lambda kv: kv[1])
+                top_share = top_cnt / max(1, total_templated_synth)
+                if top_tmpl not in TRUE_QUANT_CHART_TEMPLATES and top_cnt >= 6 and top_share > 0.55:
+                    violations.append(
+                        f"LẶP ĐƠN ĐIỆU 1 KHUÔN THẺ ĐỒ HỌA (Template Monoculture Gate): mẫu thẻ chữ `{top_tmpl}` lặp lại "
+                        f"{top_cnt}/{total_templated_synth} shot đồ họa ({top_share * 100:.0f}% > 55% tối đa) — gây mỏi mắt như slide chữ nhỏ! "
+                        f"Hãy thay bằng biểu đồ/bảng tính số liệu chữ lớn (`bar`, `line`, `EditorialVersus`, `MetricCounter`)."
+                    )
+                elif max_consec_same_card >= 5:
+                    violations.append(
+                        f"LẶP LIÊN TIẾP CÙNG 1 THẺ ĐỒ HỌA (Template Monoculture Gate): `{max_consec_same_card_name}` xuất hiện "
+                        f"{max_consec_same_card} lượt đồ họa liên tiếp không xen biểu đồ số liệu (`bar`/`line`/`versus`)!"
+                    )
 
     if enforce_motion and overlay_shot_count >= 5:
         max_red_ratio = float(comp_policy.get("max_red_overlay_ratio", 0.25))

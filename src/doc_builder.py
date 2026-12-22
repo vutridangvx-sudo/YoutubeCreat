@@ -109,10 +109,17 @@ def _load_bvp_font(weight: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()  # type: ignore[return-value]
 
 
-def _make_watermark_png(out_png: Path, width: int, height: int, channel_name: str = "@GocNhinCuaVu") -> Path:
+def _make_watermark_png(
+    out_png: Path,
+    width: int,
+    height: int,
+    channel_name: str = "@GocNhinCuaVu",
+    subscribe_badge_cfg: dict[str, Any] | None = None,
+) -> Path:
     """
     Creates the fixed top-right @GocNhinCuaVu watermark PNG per Design System spec (Phần 3.1):
-    `top: 36px; right: 48px`, font size `24px`, opacity `45%` (`#F0F6FC`).
+    `top: 36px; right: 48px`, font size `24px`, opacity `45%` (`#F0F6FC`),
+    and optionally composites the floating corner Subscribe badge (`subscribe_badge.py`).
     """
     is_vert = height > width
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -135,6 +142,25 @@ def _make_watermark_png(out_png: Path, width: int, height: int, channel_name: st
 
     draw.text((tx + 1, ty + 1), label, font=font, fill=(13, 17, 23, 76))
     draw.text((tx, ty), label, font=font, fill=(240, 246, 252, 115))
+
+    if isinstance(subscribe_badge_cfg, dict) and subscribe_badge_cfg.get("active"):
+        from subscribe_badge import compute_badge_position_px, render_subscribe_badge_png
+
+        tmp_badge = out_png.parent / f"_tmp_sub_badge_{width}x{height}.png"
+        render_subscribe_badge_png(tmp_badge, subscribe_badge_cfg, canvas_w=width, canvas_h=height)
+        try:
+            with Image.open(tmp_badge) as b_im:
+                b_rgba = b_im.convert("RGBA")
+                bx, by = compute_badge_position_px(
+                    subscribe_badge_cfg,
+                    canvas_w=width,
+                    canvas_h=height,
+                    badge_w=b_rgba.width,
+                    badge_h=b_rgba.height,
+                )
+                img.alpha_composite(b_rgba, dest=(bx, by))
+        finally:
+            tmp_badge.unlink(missing_ok=True)
 
     out_png.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_png, "PNG")
@@ -1610,9 +1636,24 @@ async def build_documentary_video(
     # -------------------------------------------------------------------------
     # Step 5: Splice Clean Visual Track + @GocNhinCuaVu Watermark (top:36, right:48)
     # -------------------------------------------------------------------------
-    console.print("[bold cyan]3. Splicing scenes with crisp transitions & @GocNhinCuaVu watermark...[/bold cyan]")
-    wm_png = doc_cache_dir / f"watermark_v3_{width}x{height}.png"
-    _make_watermark_png(wm_png, width, height, channel_name=proj.get("brand_tag") or "@GocNhinCuaVu")
+    console.print("[bold cyan]3. Splicing scenes with crisp transitions, @GocNhinCuaVu watermark & Subscribe badge...[/bold cyan]")
+    from subscribe_badge import resolve_subscribe_badge_config
+
+    doc_badge_cfg = resolve_subscribe_badge_config(
+        proj,
+        None,
+        video_format="short_9x16" if height > width else "long_16x9",
+        target_market=str(proj.get("target_market") or "vi"),
+        channel_id=str(proj.get("channel_id") or "goc_nhin_vu"),
+    )
+    wm_png = doc_cache_dir / f"watermark_v4_{width}x{height}.png"
+    _make_watermark_png(
+        wm_png,
+        width,
+        height,
+        channel_name=proj.get("brand_tag") or "@GocNhinCuaVu",
+        subscribe_badge_cfg=doc_badge_cfg,
+    )
 
     clean_visual = run_dir / f"clean_visual_{aspect_tag}.mp4"
     _splice_segments_with_transitions(rendered_segments, clean_visual, wm_png, fps=fps)

@@ -126,8 +126,14 @@ def export_channel_deliverables(
             short_dir = ep_dir / "short"
             long_files = _collect_stream_deliverables(long_dir)
             short_files = _collect_stream_deliverables(short_dir)
+            named_substreams = [
+                (sub_d.name, _collect_stream_deliverables(sub_d))
+                for sub_d in sorted(ep_dir.iterdir())
+                if sub_d.is_dir() and sub_d.name.lower().startswith(("short_", "long_"))
+            ]
+            named_substreams = [(sname, sfiles) for sname, sfiles in named_substreams if sfiles]
 
-            if not (root_files or long_files or short_files):
+            if not (root_files or long_files or short_files or named_substreams):
                 continue
 
             ep_hub_dir.mkdir(parents=True, exist_ok=True)
@@ -152,6 +158,14 @@ def export_channel_deliverables(
                 linked_names.append(rel_name)
                 expected_rel.add(rel_name)
                 exported_files_count += 1
+
+            for sname, sfiles in named_substreams:
+                for f in sfiles:
+                    _link_or_copy(f, ep_hub_dir / sname / f.name, force_copy=force_copy)
+                    rel_name = f"{sname}/{f.name}"
+                    linked_names.append(rel_name)
+                    expected_rel.add(rel_name)
+                    exported_files_count += 1
 
             # Prune stale hardlinks/files in ep_hub_dir that are no longer deliverables
             for existing in list(ep_hub_dir.rglob("*")):

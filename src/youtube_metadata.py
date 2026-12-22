@@ -76,6 +76,7 @@ def get_localized_credits_header(target_market: str = "vi") -> str:
         "vi": "Nguồn tư liệu & bản quyền:",
         "pl": "Źródła i materiały:",
         "de": "Quellen & Hinweise:",
+        "ko": "출처 및 참고 자료:",
     }.get(mkt, "Sources & References:")
 
 
@@ -440,6 +441,18 @@ def _default_schedule_recommendation(
     is_sleep_channel: bool = False,
 ) -> dict[str, str]:
     mkt = (market or "vi").strip().lower()
+    if mkt == "ko":
+        if is_long_16x9:
+            return {
+                "market_label": "Hàn Quốc (KST · UTC+9)",
+                "target_window_local": "19:00–21:30 KST (tối ngày thường) hoặc 10:00–12:00 / 18:30–21:00 KST (Cuối tuần)",
+                "vn_time_window": "17:00–19:30 giờ VN (UTC+7, ngày thường) hoặc 08:00–10:00 / 16:30–19:00 giờ VN (Cuối tuần)",
+            }
+        return {
+            "market_label": "Hàn Quốc (KST · UTC+9)",
+            "target_window_local": "07:30–08:30 KST (tàu điện ngầm sáng) hoặc 18:00–19:30 KST (tan tầm)",
+            "vn_time_window": "05:30–06:30 hoặc 16:00–17:30 giờ VN (UTC+7)",
+        }
     if mkt == "ja":
         if is_long_16x9:
             return {
@@ -861,6 +874,11 @@ def audit_youtube_metadata(
     hard_errors: list[str] = []
     warnings: list[str] = []
 
+    # Original-fiction story channels use 70–100 char 【スカッとする話】 titles; the 100-char hard cap still applies.
+    from fiction_guard import is_original_fiction
+
+    _fiction_long_titles = is_original_fiction(plan)
+
     titles = [
         str(t).strip()
         for t in (plan.get("title_options") or ([plan["title"]] if plan.get("title") else []))
@@ -925,7 +943,7 @@ def audit_youtube_metadata(
             hard_errors.append(
                 f"{prefix}Tiêu đề #{i + 1} dài {len(t)} ký tự > giới hạn cứng {YOUTUBE_TITLE_HARD_MAX} ký tự của YouTube ('{t[:40]}...')."
             )
-        elif len(t) > YOUTUBE_TITLE_OPTIMAL_MAX:
+        elif len(t) > YOUTUBE_TITLE_OPTIMAL_MAX and not _fiction_long_titles:
             warnings.append(
                 f"{prefix}Tiêu đề #{i + 1} dài {len(t)} ký tự (> {YOUTUBE_TITLE_OPTIMAL_MAX} ký tự) — "
                 f"dễ bị cắt cụt trên điện thoại; tối ưu nên trong khoảng 50–65 ký tự."
