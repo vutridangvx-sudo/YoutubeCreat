@@ -1796,7 +1796,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gp.add_argument("--channel", required=True)
     p_gp.add_argument("--plan", required=True)
     p_gp.add_argument("--out-verify-dir", default="")
-    p_gp.add_argument("--require-blind-qa", action="store_true", help="Require verify_sheets/blind_qa_verdict.json covering 100% of shots")
+    p_gp.add_argument("--require-blind-qa", action="store_true", help="Require verify_sheets/blind_qa_verdict.json covering 100%% of shots")
     p_gp.add_argument("--incremental", action="store_true", help="Skip already-passed shots cached in blind_qa_cache.json (auto-enabled when cache exists)")
     p_gp.add_argument("--full-qa", action="store_true", help="Force full re-render of all shots even when blind_qa_cache.json exists")
 

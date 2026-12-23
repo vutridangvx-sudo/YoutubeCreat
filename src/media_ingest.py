@@ -304,6 +304,9 @@ def ingest_video(
                 "uploader": (info or {}).get("uploader") or (info or {}).get("channel") or "",
                 "view_count": (info or {}).get("view_count") or 0,
                 "like_count": (info or {}).get("like_count") or 0,
+                # yt-dlp reports a license only for Creative Commons uploads.
+                "license": license_name.strip() or (info or {}).get("license") or "Standard YouTube License",
+                **({"credit_line": credit_line.strip()} if credit_line.strip() else {}),
             }
 
         # Best-effort subtitle fetch (never blocks video ingestion if rate-limited)

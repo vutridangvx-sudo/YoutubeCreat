@@ -2319,6 +2319,7 @@ def retry_missing_custom_thumbnails(
     *,
     video_id_override: str = "",
     thumb_path_override: Path | None = None,
+    only_when_allowed: bool = False,
     db_path: Path | None = None,
 ) -> dict[str, Any]:
     """Retry setting custom thumbnails via YouTube Data API v3 for uploaded/scheduled videos missing them."""
@@ -2348,6 +2349,17 @@ def retry_missing_custom_thumbnails(
                 attempts.append({"video_id": video_id_override, "thumb": str(thumb_path_override), "ok": False, "error": str(exc)})
             return {"ok": all(a["ok"] for a in attempts), "channel_id": channel_id, "attempts": attempts}
 
+        if only_when_allowed and str(live_yt.get("long_uploads_status") or "").strip().lower() == "eligible":
+            return {
+                "ok": False,
+                "skipped_until_phone_verified": True,
+                "channel_id": channel_id,
+                "yt_channel_id": live_yt["yt_channel_id"],
+                "long_uploads_status": "eligible",
+                "attempted_count": 0,
+                "attempts": [],
+            }
+
         for ep in all_eps:
             pub = ep.get("publication") or {}
             vid = str(pub.get("youtube_video_id") or "").strip()
@@ -2362,13 +2374,14 @@ def retry_missing_custom_thumbnails(
                 _upload_custom_thumbnail(http, access_token, vid, tpath)
                 con = get_publish_db(db_path)
                 try:
+                    merged_chk = {**chk, "thumbnail_uploaded": True}
                     upsert_publication_record(
                         con,
                         episode_key=ep["episode_key"],
                         channel_id=channel_id,
                         episode_slug=ep["episode_slug"],
                         stream_type=ep["stream_type"],
-                        updates={"checklist": {"thumbnail_uploaded": True}, "last_error": ""},
+                        updates={"checklist": merged_chk, "last_error": ""},
                     )
                 finally:
                     con.close()
@@ -2910,15 +2923,22 @@ def execute_youtube_upload(
     except (DuplicateUploadError, WrongChannelError, ChannelFeatureVerificationRequiredError):
         raise
     except Exception as exc:
+        err_str = str(exc)
+        is_transient_limit = ("uploadLimitExceeded" in err_str) or ("quotaExceeded" in err_str)
         con = get_publish_db(db_path)
         try:
+            existing_vid = str(get_publication_record(con, ep_key).get("youtube_video_id") or "").strip()
+            next_status = "ready" if (is_transient_limit and not existing_vid) else "failed"
+            upd: dict[str, Any] = {"publish_status": next_status, "last_error": err_str[:600]}
+            if next_status == "ready":
+                upd["scheduled_publish_at"] = ""
             upsert_publication_record(
                 con,
                 episode_key=ep_key,
                 channel_id=cid,
                 episode_slug=ep_slug,
                 stream_type=st,
-                updates={"publish_status": "failed", "last_error": str(exc)[:600]},
+                updates=upd,
             )
         finally:
             con.close()

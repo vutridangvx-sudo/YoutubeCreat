@@ -1853,9 +1853,12 @@ def run_full_api_autopilot(
     rr_queue.sort(key=lambda pair: 0 if pair[1].get("priority_fast_track") else 1)
 
     rescheduled_evergreens: list[dict[str, Any]] = []
+    rate_limited_cids: set[str] = set()
     cdp_uploads_this_run = 0
     for ep, slot in rr_queue:
         cid = ep["channel_id"]
+        if cid in rate_limited_cids:
+            continue
         ch_pub_policy = (configs.get(cid) or {}).get("publish_policy") or {}
         eff_cdp_cap = max(1, int(max_uploads_per_day), int(ch_pub_policy.get("max_uploads_per_run") or 0))
         is_tier1 = cid in oauth_cids and int(quota.get("uploads_today", 0)) < int(max_uploads_per_day)
@@ -1929,7 +1932,11 @@ def run_full_api_autopilot(
                 continue
             except Exception as exc:
                 err_txt = str(exc)
-                if cdp_mod is not None and ("quotaExceeded" in err_txt or "uploadLimitExceeded" in err_txt):
+                if "uploadLimitExceeded" in err_txt:
+                    rate_limited_cids.add(cid)
+                    upload_errors.append({"channel_id": cid, "episode_key": ep["episode_key"], "error": err_txt})
+                    continue
+                if cdp_mod is not None and "quotaExceeded" in err_txt:
                     pass  # Fall through to Tier 2 Playwright CDP!
                 else:
                     upload_errors.append({"channel_id": cid, "episode_key": ep["episode_key"], "error": err_txt})
@@ -1986,6 +1993,18 @@ def run_full_api_autopilot(
                     if ch not in non_oauth_active_channels:
                         non_oauth_active_channels.append(ch)
                     continue
+                # Auto-retry any missing custom thumbnails once channel phone verification is enabled
+                try:
+                    missing_th = con.execute(
+                        "SELECT 1 FROM episode_publications WHERE channel_id = ? AND youtube_video_id != '' AND checklist_json LIKE '%\"thumbnail_uploaded\": false%' LIMIT 1",
+                        (cid,),
+                    ).fetchone()
+                    if missing_th:
+                        from youtube_publisher import retry_missing_custom_thumbnails
+
+                        retry_missing_custom_thumbnails(cid, only_when_allowed=True, db_path=eff_db)
+                except Exception:
+                    pass
                 pub_rows = con.execute(
                     "SELECT episode_key, youtube_video_id FROM episode_publications WHERE channel_id = ? AND youtube_video_id != ''",
                     (cid,),

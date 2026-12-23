@@ -11,6 +11,7 @@ and broadcast film-finish parameters shared across `web_graphics.py`,
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 
@@ -106,6 +107,25 @@ def spring_ease(t: float, preset: str = "editorial_calm") -> float:
     else:
         val = 1.0 - math.exp(-omega * tau) * (1.0 + omega * tau)
     return max(0.0, min(1.05, val))
+
+
+# "2004年" is a date, "2,000年間 / 1,200年前" is a quantity.
+_CALENDAR_YEAR_SUFFIX_RE = re.compile(r"^\s*年(?!間|前|後|分|以上|以下|未満|ぶり|超|もの|の歴史|連続)")
+_CALENDAR_YEAR_PREFIX_RE = re.compile(r"(?:^|\s)(?:năm|西暦|anno|rok|jahr)\s*$", re.IGNORECASE)
+
+
+def is_calendar_year(value: Any, decimals: int = 0, prefix: str = "", suffix: str = "") -> bool:
+    """True when a counter value is a calendar year: no thousands separator, no 0→2004 roll-up."""
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(num) or num != int(num) or not 1000 <= num <= 2999:
+        return False
+    return bool(
+        _CALENDAR_YEAR_SUFFIX_RE.match(str(suffix or ""))
+        or _CALENDAR_YEAR_PREFIX_RE.search(str(prefix or ""))
+    )
 
 
 def smoothstep_ease(t: float) -> float:

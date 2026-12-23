@@ -26,6 +26,7 @@ import math
 import re
 import subprocess
 import textwrap
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -725,7 +726,7 @@ def _audit_kinetic_overlay_shot(
     Validates `kinetic_overlay` schema completeness (preventing fallback to 'NGÂN SÁCH QUỐC PHÒNG: 100,0')
     AND checks that metric numbers align with the scene's narration & spoken_anchor!
     """
-    from tactical_graphics import normalize_kinetic_overlay_spec
+    from tactical_graphics import normalize_kinetic_overlay_spec, undrawn_overlay_text
     from vn_editorial import restore_display_symbols_for_subtitles
 
     errs: list[str] = []
@@ -768,6 +769,13 @@ def _audit_kinetic_overlay_shot(
     elif mode == "timeline_bar":
         if not norm.get("start_year") or not norm.get("end_year"):
             errs.append(f"OVERLAY THIẾU MỐC NĂM tại '{sid}' shot #{sh_idx}: `timeline_bar` cần `'start_year'` và `'end_year'`.")
+
+    undrawn = undrawn_overlay_text(ko)
+    if undrawn:
+        warns.append(
+            f"CHỮ KHÔNG LÊN HÌNH tại '{sid}' shot #{sh_idx}: `{mode}` không vẽ trường {undrawn}. "
+            f"Chuyển nội dung sang `label`/`sublabel`/`title` hoặc xóa."
+        )
 
     # 2. Enforce spoken_anchor on non-opening overlay shots in multi-shot scenes
     if shots_in_scene >= 2 and sh_idx >= 2 and not spoken_anchor.strip():
@@ -2477,6 +2485,46 @@ def save_blind_qa_cache(out_dir: Path, passed_hashes: dict[str, dict[str, Any]])
     return cache_path
 
 
+def _load_synced_timeline(
+    tl_file: Path, scenes: list[dict[str, Any]]
+) -> tuple[dict[tuple[str, int], str], dict[tuple[str, int], tuple[float, float]]]:
+    """
+    Reads `scene_sync_timeline.json` from the last build, dropping scenes edited since then.
+    Otherwise the blind auditor judges pictures against narration that no longer exists.
+    Spoken text needs an exact match; timestamps tolerate small wording edits.
+    """
+    spoken: dict[tuple[str, int], str] = {}
+    times: dict[tuple[str, int], tuple[float, float]] = {}
+    if not tl_file.exists():
+        return spoken, times
+    try:
+        tl_data = json.loads(tl_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"[verify-sheet] Bỏ qua {tl_file.name} không đọc được: {exc}")
+        return spoken, times
+
+    def plain(txt: Any) -> str:
+        return re.sub(r"[\W_]+", "", str(txt or "")).casefold()
+
+    by_id = {str(sc.get("scene_id") or f"scene_{i:02d}"): sc for i, sc in enumerate(scenes, 1)}
+    for sc_tl in tl_data if isinstance(tl_data, list) else []:
+        sid = str(sc_tl.get("scene_id") or "")
+        tl_shots = sc_tl.get("shots") or []
+        scene = by_id.get(sid)
+        if scene is None or len(tl_shots) != len(scene.get("shots") or []):
+            continue
+        slices = [str(sh.get("spoken_text_at_shot") or "").strip() for sh in tl_shots]
+        built, current = plain("".join(slices)), plain(scene.get("narration"))
+        same_text = built == current
+        close_text = same_text or SequenceMatcher(None, built, current, autojunk=False).ratio() >= 0.8
+        for idx, sh in enumerate(tl_shots, 1):
+            if same_text and slices[idx - 1]:
+                spoken[(sid, idx)] = slices[idx - 1]
+            if close_text and "shot_start_s" in sh and "shot_end_s" in sh:
+                times[(sid, idx)] = (float(sh["shot_start_s"]), float(sh["shot_end_s"]))
+    return spoken, times
+
+
 def render_plan_verification_sheets(
     plan_path: Path,
     out_dir: Path,
@@ -2506,27 +2554,8 @@ def render_plan_verification_sheets(
     target_mkt = str(plan.get("target_market") or plan.get("language") or "vi").strip().lower().split("-")[0]
     is_cjk_mkt = target_mkt in ("ja", "zh")
 
-    # Optional pre-synced timeline spoken slices & output timestamps if already rendered
-    synced_spoken_map: dict[tuple[str, int], str] = {}
-    synced_time_map: dict[tuple[str, int], tuple[float, float]] = {}
-    tl_file = plan_path.parent / "scene_sync_timeline.json"
-    if tl_file.exists():
-        try:
-            tl_data = json.loads(tl_file.read_text(encoding="utf-8"))
-            if isinstance(tl_data, list):
-                for sc_tl in tl_data:
-                    s_id_tl = str(sc_tl.get("scene_id") or "")
-                    for idx_tl, sh_tl in enumerate(sc_tl.get("shots") or [], 1):
-                        stxt = str(sh_tl.get("spoken_text_at_shot") or "").strip()
-                        if stxt:
-                            synced_spoken_map[(s_id_tl, idx_tl)] = stxt
-                        if "shot_start_s" in sh_tl and "shot_end_s" in sh_tl:
-                            synced_time_map[(s_id_tl, idx_tl)] = (
-                                float(sh_tl["shot_start_s"]),
-                                float(sh_tl["shot_end_s"]),
-                            )
-        except Exception:
-            pass
+    # Pre-synced spoken slices & output timestamps, only where they still match this narration
+    synced_spoken_map, synced_time_map = _load_synced_timeline(plan_path.parent / "scene_sync_timeline.json", scenes)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp_dir = out_dir / "_tmp_shots"

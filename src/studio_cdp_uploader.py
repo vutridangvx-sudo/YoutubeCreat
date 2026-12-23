@@ -240,6 +240,114 @@ def _detect_login_or_challenge_gate(url: str, page: Any = None) -> dict[str, Any
     return {"gated": False, "reason": "", "url": url}
 
 
+def _switch_studio_account_if_needed(
+    page: Any,
+    *,
+    expected_uc: str,
+    match_tokens: list[str] | None = None,
+) -> dict[str, str]:
+    """
+    Switch YouTube Studio's active channel to `expected_uc` via the Avatar -> Switch Account menu.
+    Prefers exact `offlineCacheKeyToken.clientCacheKey == expected_uc[2:]` + `accountSigninToken.signinUrl`
+    so duplicate channel display names across multi-Google-account Brave sessions never collide,
+    and navigates cleanly to `https://studio.youtube.com/` without hitting old-UC permission errors.
+    Always followed by `verify_and_bind_live_studio_channel` hard UC lock.
+    """
+    live_ident = _extract_live_studio_identity(page)
+    if not expected_uc or live_ident.get("studio_uc_id") == expected_uc:
+        return live_ident
+
+    cache_key = expected_uc[2:] if expected_uc.startswith("UC") else expected_uc
+    tokens = [t for t in (match_tokens or []) if t]
+    try:
+        page.evaluate(
+            """() => {
+                const av = document.querySelector('#avatar-btn, ytcp-button#avatar-btn, button#avatar-btn');
+                if (av) av.click();
+            }"""
+        )
+        time.sleep(1.3)
+        page.evaluate(
+            """() => {
+                const items = Array.from(document.querySelectorAll('tp-yt-paper-item, ytd-compact-link-renderer, a'));
+                const sw = items.find(e => /chuyển đổi tài khoản|switch account|アカウントを切り替える|konto wechseln|przełącz konto|계정 전환/i.test(e.innerText || ''));
+                if (sw) sw.click();
+            }"""
+        )
+        time.sleep(2.2)
+        picked = page.evaluate(
+            """([wantKey, fallbackTokens]) => {
+                const rows = Array.from(document.querySelectorAll('ytd-account-item-renderer'));
+                let target = null;
+                let signinUrl = '';
+                const getInfo = (r) => {
+                    const ep = ((r.data || {}).serviceEndpoint || {}).selectActiveIdentityEndpoint || {};
+                    const st = ep.supportedTokens || [];
+                    let key = '';
+                    let url = '';
+                    for (const t of st) {
+                        if (t.offlineCacheKeyToken && t.offlineCacheKeyToken.clientCacheKey) {
+                            key = String(t.offlineCacheKeyToken.clientCacheKey);
+                        }
+                        if (t.accountSigninToken && t.accountSigninToken.signinUrl) {
+                            url = String(t.accountSigninToken.signinUrl);
+                        }
+                    }
+                    return { key, url };
+                };
+                if (wantKey) {
+                    for (const r of rows) {
+                        const info = getInfo(r);
+                        if (info.key === wantKey) {
+                            target = r;
+                            signinUrl = info.url;
+                            break;
+                        }
+                    }
+                }
+                if (!target && Array.isArray(fallbackTokens)) {
+                    for (const tok of fallbackTokens) {
+                        const lowTok = String(tok || '').toLowerCase();
+                        if (!lowTok) continue;
+                        const matches = rows.filter(r => (r.innerText || '').toLowerCase().includes(lowTok));
+                        if (matches.length === 1) {
+                            target = matches[0];
+                            signinUrl = getInfo(target).url;
+                            break;
+                        }
+                    }
+                }
+                if (!target) return { matched: false, signinUrl: '' };
+                if (signinUrl) return { matched: true, signinUrl };
+                target.click();
+                return { matched: true, signinUrl: '' };
+            }""",
+            [cache_key, tokens],
+        )
+        if isinstance(picked, dict) and picked.get("matched"):
+            s_url = str(picked.get("signinUrl") or "").strip()
+            if s_url:
+                if s_url.startswith("/"):
+                    s_url = f"https://studio.youtube.com{s_url}"
+                else:
+                    s_url = s_url.replace("https://www.youtube.com/signin", "https://studio.youtube.com/signin")
+                with contextlib.suppress(Exception):
+                    page.goto(s_url, wait_until="domcontentloaded", timeout=60000)
+                time.sleep(2.0)
+                with contextlib.suppress(Exception):
+                    page.goto("https://studio.youtube.com", wait_until="domcontentloaded", timeout=60000)
+            deadline = time.monotonic() + 25.0
+            while time.monotonic() < deadline:
+                time.sleep(1.5)
+                live_ident = _extract_live_studio_identity(page)
+                if live_ident.get("studio_uc_id") == expected_uc:
+                    time.sleep(1.5)
+                    break
+    except Exception:
+        pass
+    return live_ident
+
+
 def _extract_live_studio_identity(page: Any) -> dict[str, str]:
     """Read active YouTube Studio UC... channel ID & display title directly from the open page."""
     try:
@@ -892,44 +1000,15 @@ def execute_cdp_studio_upload(
                 ),
             }
 
-        live_ident = _extract_live_studio_identity(page)
-        # Switch Brand Account ONLY in an isolated per-channel profile; never mutate shared `cdp_attach` cookies!
-        if mode != "cdp_attach" and expected_uc and live_ident.get("studio_uc_id") != expected_uc:
-            cfgs_all = load_all_channel_configs()
-            ch_name_cfg = str((cfgs_all.get(cid) or {}).get("channel_name") or "").strip()
-            brand_tag_cfg = str((cfgs_all.get(cid) or {}).get("brand_tag") or "").strip()
-            match_tokens = [t for t in (expected_handle, brand_tag_cfg, expected_title, ch_name_cfg) if t]
-            if match_tokens:
-                page.evaluate(
-                    """() => {
-                        const av = document.querySelector('#avatar-btn, ytcp-button#avatar-btn, button#avatar-btn');
-                        if (av) av.click();
-                    }"""
-                )
-                time.sleep(1.2)
-                page.evaluate(
-                    """() => {
-                        const items = Array.from(document.querySelectorAll('tp-yt-paper-item, ytd-compact-link-renderer, a'));
-                        const sw = items.find(e => /chuyển đổi tài khoản|switch account|アカウントを切り替える|konto wechseln|przełącz konto/i.test(e.innerText || ''));
-                        if (sw) sw.click();
-                    }"""
-                )
-                time.sleep(2.0)
-                switched = page.evaluate(
-                    """(tokens) => {
-                        const rows = Array.from(document.querySelectorAll('ytd-account-item-renderer'));
-                        for (const tok of tokens) {
-                            const lowTok = tok.toLowerCase();
-                            const hit = rows.find(r => (r.innerText || '').toLowerCase().includes(lowTok));
-                            if (hit) { hit.click(); return true; }
-                        }
-                        return false;
-                    }""",
-                    match_tokens,
-                )
-                if switched:
-                    time.sleep(4.5)
-                    live_ident = _extract_live_studio_identity(page)
+        cfgs_all = load_all_channel_configs()
+        ch_name_cfg = str((cfgs_all.get(cid) or {}).get("channel_name") or "").strip()
+        brand_tag_cfg = str((cfgs_all.get(cid) or {}).get("brand_tag") or "").strip()
+        match_tokens = [t for t in (expected_handle, brand_tag_cfg, expected_title, ch_name_cfg) if t]
+        live_ident = _switch_studio_account_if_needed(
+            page,
+            expected_uc=expected_uc,
+            match_tokens=match_tokens,
+        )
         con = get_publish_db(db_path)
         try:
             verified_ch = verify_and_bind_live_studio_channel(con, cid, live_ident)
@@ -1232,10 +1311,22 @@ def execute_cdp_studio_upload(
         if not up_wait.get("completed"):
             raise RuntimeError(f"Quá thời gian chờ tải MP4 lên YouTube Studio ({up_wait.get('detail')}).")
 
+        # Blur any open date/time picker popup so Studio validates the schedule & enables #done-button
+        with contextlib.suppress(Exception):
+            page.keyboard.press("Escape")
+            time.sleep(0.4)
+            page.evaluate(
+                """() => {
+                    const hdr = document.querySelector('ytcp-uploads-dialog #dialog-title, ytcp-uploads-dialog h1');
+                    if (hdr) hdr.click();
+                }"""
+            )
+            time.sleep(0.5)
+
         # Verify #done-button is enabled before clicking Save / Schedule (fail-closed)
         done_btn = page.locator("ytcp-uploads-dialog #done-button, #done-button").first
         done_ready = False
-        for _ in range(10):
+        for _ in range(40):
             if done_btn.count() > 0 and done_btn.is_visible():
                 is_dis = bool(
                     done_btn.evaluate(
@@ -1247,11 +1338,40 @@ def execute_cdp_studio_upload(
                     break
             time.sleep(0.5)
         if not done_ready:
-            raise RuntimeError(
-                f"Nút #done-button trên YouTube Studio đang bị khóa/disabled — không xác nhận được trạng thái `{mode_low}` cho `{video_id}`."
-            )
-        done_btn.click()
-        time.sleep(2.0)
+            api_committed = False
+            if video_id and mode_low == "scheduled" and upload_token_path(cid).is_file():
+                with contextlib.suppress(Exception):
+                    tok_fb, _ = get_valid_upload_token(cid)
+                    pub_iso = status_obj.get("publishAt", "") or publish_at_raw
+                    body_fb = json.dumps(
+                        {
+                            "id": video_id,
+                            "status": {
+                                "privacyStatus": "private",
+                                "publishAt": pub_iso,
+                                "embeddable": True,
+                                "publicStatsViewable": True,
+                                "selfDeclaredMadeForKids": False,
+                            },
+                        }
+                    ).encode("utf-8")
+                    req_fb = urllib.request.Request(
+                        "https://www.googleapis.com/youtube/v3/videos?part=status",
+                        data=body_fb,
+                        method="PUT",
+                        headers={"Authorization": f"Bearer {tok_fb}", "Content-Type": "application/json"},
+                    )
+                    with urllib.request.urlopen(req_fb, timeout=15) as resp_fb:
+                        resp_json = json.loads(resp_fb.read().decode("utf-8"))
+                        if (resp_json.get("status") or {}).get("publishAt"):
+                            api_committed = True
+            if not api_committed:
+                raise RuntimeError(
+                    f"Nút #done-button trên YouTube Studio đang bị khóa/disabled — không xác nhận được trạng thái `{mode_low}` cho `{video_id}`."
+                )
+        else:
+            done_btn.click()
+            time.sleep(2.0)
 
         # Close still-processing or share confirmation dialog cleanly if shown
         _click_visible_selector(

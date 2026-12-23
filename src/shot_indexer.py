@@ -450,13 +450,33 @@ def _extract_frames_cv2_or_ffmpeg(
     results: list[np.ndarray | None] = [None] * len(timestamps)
     cap = cv2.VideoCapture(str(video_path))
     try:
-        if cap.isOpened():
-            for idx, ts in enumerate(timestamps):
-                frame_idx = max(0, int(round(ts * max(1.0, fps))))
-                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-                ok, frame = cap.read()
+        if cap.isOpened() and timestamps:
+            eff_fps = max(1.0, fps)
+            ordered = sorted(
+                ((max(0, int(round(ts * eff_fps))), idx) for idx, ts in enumerate(timestamps)),
+                key=lambda x: x[0],
+            )
+            cur_pos: int | None = None
+            last_frame: np.ndarray | None = None
+            for frame_idx, orig_idx in ordered:
+                if cur_pos is not None and frame_idx == cur_pos - 1 and last_frame is not None:
+                    results[orig_idx] = last_frame.copy()
+                    continue
+                if cur_pos is not None and 0 <= (frame_idx - cur_pos) <= 45:
+                    for _ in range(frame_idx - cur_pos):
+                        cap.grab()
+                    ok, frame = cap.retrieve() if (frame_idx == cur_pos and False) else cap.read()
+                    cur_pos = frame_idx + 1
+                else:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+                    ok, frame = cap.read()
+                    cur_pos = frame_idx + 1
                 if ok and frame is not None and frame.size > 0:
-                    results[idx] = frame
+                    last_frame = frame
+                    results[orig_idx] = frame
+                else:
+                    cur_pos = None
+                    last_frame = None
     finally:
         cap.release()
 

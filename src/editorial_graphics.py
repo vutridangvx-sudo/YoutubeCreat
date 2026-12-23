@@ -296,7 +296,7 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
     spec_blob = json.dumps(spec, ensure_ascii=False)
     is_cjk_spec = bool(_CJK_SPEC_RE.search(spec_blob))
     telop_safe_16x9 = (not is_vert) and bool(spec.get("telop_safe", is_cjk_spec))
-    safe_bot_16x9 = 192 if telop_safe_16x9 else 104
+    safe_bot_16x9 = 262 if telop_safe_16x9 else 104
 
     # 0. EDITORIAL ARCHIVAL PHOTO DOSSIER (`photo_dossier` — Bright Warm-Ivory Magazine Frame on 9:16 & Clean Full-Bleed on 16:9!)
     if tpl == "photo_dossier":
@@ -1253,7 +1253,7 @@ def _build_template_html(spec: dict[str, Any], w: int, h: int) -> str:
         pad_x = 56 if is_vert else 88
         pad_top = 148 if is_vert else 96
         pad_bot = 460 if is_vert else safe_bot_16x9
-        img_h = 260 if is_vert else (154 if telop_safe_16x9 else 196)
+        img_h = 260 if is_vert else (136 if telop_safe_16x9 else 196)
         head_px = (44 if len(raw_headline) > 24 else 50) if is_vert else (40 if len(raw_headline) > 24 else 46)
         ename_px = 34 if is_vert else (32 if telop_safe_16x9 else 36)
         tnum_px = (44 if len(raw_thresh_txt) > 16 else 54) if is_vert else (38 if len(raw_thresh_txt) > 16 else 48)

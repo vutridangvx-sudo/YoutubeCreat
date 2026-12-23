@@ -56,6 +56,8 @@ def _run_ffmpeg_detect(video_path: Path, vf_expr: str) -> str:
             "-hide_banner",
             "-i",
             str(video_path.resolve()),
+            "-an",
+            "-sn",
             "-vf",
             vf_expr,
             "-f",
@@ -201,11 +203,13 @@ def run_post_render_qa(
     dur_diff = abs(v_dur - a_dur)
     sync_ok = v_dur > 0.2 and dur_diff <= max_dur_diff_sec
 
-    black_log = _run_ffmpeg_detect(v_path, f"blackdetect=d={max_black_sec:.2f}:pix_th=0.08")
-    black_events = _parse_blackdetect(black_log, v_dur)
-
-    freeze_log = _run_ffmpeg_detect(v_path, f"freezedetect=n=0.002:d={max_freeze_sec:.2f}")
-    freeze_events = _parse_freezedetect(freeze_log, v_dur)
+    # Both detectors only read frames, so one decode serves both.
+    detect_log = _run_ffmpeg_detect(
+        v_path,
+        f"blackdetect=d={max_black_sec:.2f}:pix_th=0.08,freezedetect=n=0.002:d={max_freeze_sec:.2f}",
+    )
+    black_events = _parse_blackdetect(detect_log, v_dur)
+    freeze_events = _parse_freezedetect(detect_log, v_dur)
 
     sheet_path: Path | None = None
     if render_sheet:

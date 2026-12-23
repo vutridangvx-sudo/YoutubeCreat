@@ -23,6 +23,8 @@ from typing import Any, Iterator
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+from motion_tokens import is_calendar_year
+
 FONT_DIR = Path(r"C:\Windows\Fonts")
 PROJECT_FONT_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 
@@ -178,6 +180,8 @@ def _fmt_vn_num(
     target_market: str = "vi",
 ) -> str:
     mkt = str(target_market or "vi").strip().lower()
+    if is_calendar_year(val, decimals, prefix, suffix):
+        return f"{prefix}{int(val)}{suffix}"
     if mkt in ("ja", "en", "ko", "zh"):
         num_s = f"{int(round(val)):,}" if decimals <= 0 else f"{val:,.{decimals}f}"
         return f"{prefix}{num_s}{suffix}"
@@ -245,6 +249,9 @@ def _coerce_numeric_overlay_value(
         return
     except ValueError:
         pass
+    if str(s.get("target_market") or "").strip().lower() in ("ja", "en", "ko", "zh"):
+        # "1,800億円" groups thousands in these markets; "," is never a decimal mark there.
+        raw_str = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", raw_str)
     m = re.match(r"^([^\d+-]*?)([+-]?\d+(?:[.,]\d+)?)(.*)$", raw_str)
     if m:
         pre, num_str, suf = m.group(1), m.group(2), m.group(3)
@@ -262,6 +269,35 @@ def _coerce_numeric_overlay_value(
         s[val_key] = 0.0
 
 
+_TEXT_KEY_ALIASES: dict[str, tuple[tuple[str, str], ...]] = {
+    "spec_counter": (("suffix", "unit"),),
+    "reticle_stat": (("suffix", "unit"),),
+    "versus_split": (("left_suffix", "left_unit"), ("right_suffix", "right_unit")),
+    "dossier_highlight": (
+        ("kicker", "tag"),
+        ("highlight_line", "highlight"),
+        ("highlight_line", "highlight_phrase"),
+        ("line1", "headline"),
+        ("line3", "body"),
+    ),
+    "donut_breakdown": (("center_value", "center_stat"),),
+}
+
+# Free-text keys no renderer draws for these modes; `audit-scenes` warns so the text is moved.
+_UNDRAWN_TEXT_KEYS: dict[str, tuple[str, ...]] = {
+    "spec_counter": ("tag", "body", "note", "description", "caption"),
+    "reticle_stat": ("tag", "body", "note", "description", "caption"),
+    "versus_split": ("tag", "body", "note", "description", "caption"),
+    "dossier_highlight": ("note", "description", "caption"),
+}
+
+
+def undrawn_overlay_text(spec: dict[str, Any]) -> list[str]:
+    """Keys carrying text that would never appear on screen for this overlay mode."""
+    norm = normalize_kinetic_overlay_spec(spec)
+    return [k for k in _UNDRAWN_TEXT_KEYS.get(norm["mode"], ()) if str(norm.get(k) or "").strip()]
+
+
 def normalize_kinetic_overlay_spec(spec: dict[str, Any]) -> dict[str, Any]:
     """
     Canonicalizes `kinetic_overlay` specs & common LLM alias keys (`type` -> `mode`,
@@ -271,6 +307,11 @@ def normalize_kinetic_overlay_spec(spec: dict[str, Any]) -> dict[str, Any]:
     s = dict(spec or {})
     mode = str(s.get("mode") or s.get("type") or "spec_counter").strip().lower()
     s["mode"] = mode
+
+    # Text that plans commonly write under a sibling key must reach the screen, not vanish silently.
+    for canonical, alias in _TEXT_KEY_ALIASES.get(mode, ()):
+        if s.get(canonical) in (None, "") and s.get(alias) not in (None, ""):
+            s[canonical] = s[alias]
 
     if mode == "spec_counter":
         s["label"] = str(s.get("label") or s.get("title") or "").strip()
@@ -308,7 +349,10 @@ def normalize_kinetic_overlay_spec(spec: dict[str, Any]) -> dict[str, Any]:
         _coerce_numeric_overlay_value(s, "target_value", "prefix", "suffix")
     elif mode == "dossier_highlight":
         s["kicker"] = str(s.get("kicker") or s.get("title") or "").strip()
-        s["highlight_line"] = str(s.get("highlight_line") or s.get("highlight") or "").strip()
+        s["highlight_line"] = str(s.get("highlight_line") or "").strip()
+        title = str(s.get("title") or "").strip()
+        if title and not s.get("line1") and title not in (s["kicker"], s["highlight_line"]):
+            s["line1"] = title
         s["style"] = str(s.get("style") or "dossier").strip().lower()
     elif mode == "unit_grid":
         s["title"] = str(s.get("title") or s.get("label") or "").strip()
@@ -509,7 +553,8 @@ def _iter_spec_counter(
 
             if p_in2 > 0.01:
                 p_cnt = _ease_out_quart((t - 0.08) / 1.05)
-                cur_val = target_val * p_cnt
+                is_year = is_calendar_year(target_val, decimals, prefix, suffix)
+                cur_val = target_val if is_year else target_val * p_cnt
                 cur_txt = _fmt_vn_num(cur_val, decimals=decimals, prefix=prefix, suffix=suffix, target_market=target_market)
                 _draw_centered_v(
                     d,
@@ -537,6 +582,60 @@ def _iter_spec_counter(
 
 
 
+_KANA_KANJI_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+# Keep numbers with their unit, Latin words and Katakana loanwords in one piece.
+_CJK_TOKEN_RE = re.compile(
+    r"[0-9０-９][0-9０-９.,．，]*(?:[兆億万千百]*[%％円年月日人件社店戸棟室倍割]|[兆億万千百]+)?"
+    r"|[A-Za-z][A-Za-z0-9.&'\-]*|[ァ-ヺー]+|\s+|."
+)
+_KINSOKU_NO_START = "、。，．・：；？！?!,.:;)）」』】〕］｝〉》”’ー〜～…々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ%％"
+_KINSOKU_NO_END = "(（「『【〔［｛〈《“‘"
+
+
+def _wrap_cjk_lines_pil(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    max_width: int,
+    max_lines: int,
+) -> list[str]:
+    """Japanese/Chinese wrap: character-level breaks, kinsoku rules, no 1–2 character orphan line."""
+
+    def fits(s: str) -> bool:
+        bb = draw.textbbox((0, 0), s, font=font)
+        return (bb[2] - bb[0]) <= max_width
+
+    # Units = tokens glued to the punctuation that may not start / end a line.
+    units: list[str] = []
+    for tok in _CJK_TOKEN_RE.findall(" ".join(text.split())):
+        pieces = [tok] if fits(tok) else list(tok)
+        for pc in pieces:
+            if units and (pc[0] in _KINSOKU_NO_START or units[-1][-1] in _KINSOKU_NO_END):
+                units[-1] += pc
+            else:
+                units.append(pc)
+
+    rows: list[list[str]] = [[]]
+    for u in units:
+        if rows[-1] and not fits("".join(rows[-1] + [u]).strip()):
+            rows.append([])
+        if rows[-1] or u.strip():
+            rows[-1].append(u)
+
+    if len(rows) > max_lines:
+        rows = rows[:max_lines]
+        last = "".join(rows[-1]).rstrip()
+        while last and not fits(last + "…"):
+            last = last[:-1]
+        rows[-1] = [last + "…"]
+    elif len(rows) >= 2:
+        while len("".join(rows[-1]).strip()) <= 2 and len(rows[-2]) >= 2:
+            if not fits((rows[-2][-1] + "".join(rows[-1])).strip()):
+                break
+            rows[-1].insert(0, rows[-2].pop())
+    return [ln for ln in ("".join(r).strip() for r in rows) if ln]
+
+
 def _wrap_lines_pil(
     draw: ImageDraw.ImageDraw,
     text: str,
@@ -544,6 +643,8 @@ def _wrap_lines_pil(
     max_width: int,
     max_lines: int = 3,
 ) -> list[str]:
+    if _KANA_KANJI_RE.search(text or ""):
+        return _wrap_cjk_lines_pil(draw, text, font, max_width, max_lines)
     words = (text or "").split()
     if not words:
         return []
@@ -1168,7 +1269,7 @@ def _iter_versus_split(
                     fill=(*b_col, int(248 * p_row * fade_out)),
                 )
 
-                cur_num = raw_v * p_bar
+                cur_num = raw_v if is_calendar_year(raw_v, dec_i, pre_s, suf_s) else raw_v * p_bar
                 num_txt = _fmt_vn_num(cur_num, decimals=dec_i, prefix=pre_s, suffix=suf_s, target_market=target_market)
                 num_col = (*hero_accent, al_r) if is_hero else (*ED_IVORY, al_r)
                 _draw_centered_v(d, hx + cur_w + 16, by0, bar_h, num_txt, f_val, num_col)
@@ -1264,6 +1365,8 @@ def _iter_reticle_stat(
             else:
                 p_cnt = _ease_out_quart(t / 0.90)
                 val_now = start_val + (target_val - start_val) * p_cnt
+                if is_calendar_year(target_val, decimals, prefix, suffix):
+                    val_now = target_val
                 cur_str = _fmt_vn_num(val_now, decimals=decimals, prefix=prefix, suffix=suffix, target_market=target_market)
 
             val_h = box_h - (52 if label else 12)

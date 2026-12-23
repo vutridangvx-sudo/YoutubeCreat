@@ -644,9 +644,25 @@ def audit_graphics_and_visual_mix(
         mf = _read_manifest_cached(src_raw, manifest_cache) if src_raw else {}
         mf_src_type = str(mf.get("source_type") or "").strip().lower()
 
+        has_parallax_move = bool(cl.get("depth_parallax")) or str(cl.get("parallax_move") or "").strip().lower() not in ("", "none")
         is_static_img = bool(img_raw) and not bool(src_raw)
+        is_parallax_illustration = (
+            is_static_img
+            and archetype_name == "illustrated_storytelling"
+            and has_parallax_move
+            and not (
+                rem
+                or hf
+                or vl
+                or sh_src_type in ("synthetic_card", "generated_editorial_graphics", "generated_tactical_hud")
+            )
+        )
         is_synth = False
-        if rem or hf or vl or img_raw or sh_src_type in ("synthetic_card", "generated_editorial_graphics", "generated_tactical_hud"):
+        if is_parallax_illustration:
+            # Animated 2.5D illustrations on illustrated_storytelling channels are governed by
+            # max_static_image_ratio & max_allowed_cut, not misclassified as flat SVG/text slides.
+            is_synth = False
+        elif rem or hf or vl or img_raw or sh_src_type in ("synthetic_card", "generated_editorial_graphics", "generated_tactical_hud"):
             is_synth = True
         elif not src_raw:
             is_synth = True
@@ -769,7 +785,13 @@ def audit_graphics_and_visual_mix(
                     f"cấm mở màn bằng slide nền đặc `{gfx_tmpl or 'synthetic'}` hoặc ảnh tĩnh — 0–{cold_open_video_first_sec:.0f}s đầu bắt buộc vào thẳng B-roll quay thật sắc nét!"
                 )
         else:
-            real_sec += out_len
+            if not is_parallax_illustration:
+                real_sec += out_len
+            elif not allow_long_ambient and out_len > max_allowed_cut + 0.4 and len(clips) >= min_cuts:
+                violations.append(
+                    f"SLIDE/ĐỒ HỌA TĨNH QUÁ DÀI tại {loc} ({out_len:.1f}s > {max_allowed_cut:.1f}s): "
+                    f"cấm giữ 1 slide đồ họa/bản đồ/ảnh tĩnh quá lâu gây video dạng slide!"
+                )
             cur_consec_synth = 0
 
     real_ratio = round(real_sec / total_sec, 4) if total_sec > 0 else 0.0

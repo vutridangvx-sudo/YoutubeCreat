@@ -34,6 +34,8 @@ from typing import Any, Iterator
 
 from PIL import Image
 
+from motion_tokens import is_calendar_year
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FONT_DIR = PROJECT_ROOT / "assets" / "fonts"
 
@@ -85,6 +87,8 @@ def _default_label(mkt: str, key: str) -> str:
 
 def _fmt_num(val: float, decimals: int = 1, prefix: str = "", suffix: str = "", market: str = "vi") -> str:
     mkt = str(market or "vi").strip().lower()
+    if is_calendar_year(val, decimals, prefix, suffix):
+        return f"{prefix}{int(val)}{suffix}"
     if mkt in ("ja", "en", "ko", "zh"):
         num_s = f"{int(round(val)):,}" if decimals <= 0 else f"{val:,.{decimals}f}"
         return f"{prefix}{num_s}{suffix}"
@@ -186,6 +190,7 @@ def _build_spec_counter_html(spec: dict[str, Any], w: int, h: int) -> tuple[str,
     except Exception:
         target = 0.0
     accent = _accent_hex(spec, "#F0BD4F")
+    is_year = is_calendar_year(target, decimals, prefix, suffix)
     cjk = _has_cjk(label + sublabel + prefix + suffix)
     theme_low = str(spec.get("theme") or "transparent_overlay").strip().lower()
     is_solid_card = theme_low not in ("", "transparent_overlay")
@@ -267,7 +272,7 @@ window.__setTime = function(t) {{
     ? `translateY(calc(-50% + ${{((1 - p) * 22).toFixed(1)}}px))`
     : `translateY(${{((1 - p) * 22).toFixed(1)}}px)`;
   const pv = easeOut(t / 0.95);
-  document.getElementById('val').textContent = fmtNum(TARGET * pv, DEC, PRE, SUF);
+  document.getElementById('val').textContent = {'PRE + TARGET + SUF' if is_year else 'fmtNum(TARGET * pv, DEC, PRE, SUF)'};
 }};
 window.__setTime(5.0);
 </script>
@@ -515,7 +520,7 @@ window.__setTime = function(t) {{
   const tv1 = document.getElementById('v1');
   tv1.setAttribute('y', (BASE_Y - ch1 - 24).toFixed(1));
   tv1.setAttribute('opacity', easeOut(t / 0.35).toFixed(2));
-  tv1.textContent = fmtNum(LV * p1, LDEC, LPRE, LSUF);
+  tv1.textContent = {'LPRE + LV + LSUF' if is_calendar_year(l_val, l_dec, l_pre, l_suf) else 'fmtNum(LV * p1, LDEC, LPRE, LSUF)'};
 
   const t2 = Math.max(0, t - 0.30);
   const p2 = easeOut(t2 / 0.80);
@@ -525,7 +530,7 @@ window.__setTime = function(t) {{
   const tv2 = document.getElementById('v2');
   tv2.setAttribute('y', (BASE_Y - ch2 - 24).toFixed(1));
   tv2.setAttribute('opacity', easeOut(t2 / 0.35).toFixed(2));
-  tv2.textContent = fmtNum(RV * p2, RDEC, RPRE, RSUF);
+  tv2.textContent = {'RPRE + RV + RSUF' if is_calendar_year(r_val, r_dec, r_pre, r_suf) else 'fmtNum(RV * p2, RDEC, RPRE, RSUF)'};
 
   const arc = document.getElementById('arc');
   if (arc) {{
